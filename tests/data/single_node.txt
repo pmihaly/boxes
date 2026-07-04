@@ -1,0 +1,2 @@
+Single Node
+Just one node with no edges.
