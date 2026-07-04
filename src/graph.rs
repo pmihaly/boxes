@@ -193,26 +193,39 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
         row_groups.entry(node.row).or_default().push(node);
     }
 
-    // Compute per-row max widths for canvas sizing
+    // Compute per-row max widths and max heights for canvas sizing and stride
     let mut row_max_widths: HashMap<usize, usize> = HashMap::new();
+    let mut row_max_heights: HashMap<usize, usize> = HashMap::new();
     for (&_row, group) in &row_groups {
-        let max_w = group.iter().map(|n| n.col + n.width).max().unwrap_or(0);
         let row = group[0].row;
+        let max_w = group.iter().map(|n| n.col + n.width).max().unwrap_or(0);
+        let max_h = group.iter().map(|n| n.height).max().unwrap_or(0);
         row_max_widths.insert(row, max_w);
+        row_max_heights.insert(row, max_h);
     }
 
     let min_row = layout.nodes.iter().map(|n| n.row).min().unwrap();
     let max_row = layout.nodes.iter().map(|n| n.row).max().unwrap();
-    let num_rows = max_row - min_row + 1;
 
     let max_width = row_max_widths.values().copied().max().unwrap_or(0);
 
-    let height = num_rows * 10;
-    let mut canvas = vec![vec![' '; max_width]; height];
-
     let row_gap = 3;
+    let stride = |row: usize| row_max_heights.get(&row).copied().unwrap_or(0) + row_gap;
+    let canvas_height: usize = (min_row..=max_row).map(|r| stride(r)).sum::<usize>().max(1);
+    let mut canvas = vec![vec![' '; max_width]; canvas_height];
+
+    let mut row_offset_cache = HashMap::new();
+    let mut get_offset = |row: usize| -> usize {
+        if let Some(&off) = row_offset_cache.get(&row) {
+            return off;
+        }
+        let off = (min_row..row).map(|r| stride(r)).sum::<usize>();
+        row_offset_cache.insert(row, off);
+        off
+    };
+
     for node in &layout.nodes {
-        let start_y = (node.row - min_row) * (node.height + row_gap);
+        let start_y = get_offset(node.row);
         let start_x = node.col;
 
         draw_box(&mut canvas, start_y, start_x, node);
@@ -222,14 +235,11 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
         let from_node = layout.nodes.iter().find(|n| n.name == *from_name);
         let to_node = layout.nodes.iter().find(|n| n.name == *to_name);
         if let (Some(from), Some(to)) = (from_node, to_node) {
-            let from_x = from.col;
-            let to_x = to.col;
+            let from_y = get_offset(from.row) + row_max_heights.get(&from.row).copied().unwrap_or(0);
+            let to_y = get_offset(to.row).saturating_sub(1).max(from_y + 1);
 
-            let from_y = (from.row - min_row) * (from.height + row_gap) + from.height;
-            let to_y = ((to.row - min_row) * (to.height + row_gap)).saturating_sub(1).max(from_y + 1);
-
-            let from_cx = from_x + from.width / 2;
-            let to_cx = to_x + to.width / 2;
+            let from_cx = from.col + from.width / 2;
+            let to_cx = to.col + to.width / 2;
 
             draw_edge(&mut canvas, from_y, from_cx, to_y, to_cx);
         }
@@ -309,42 +319,13 @@ fn draw_box(canvas: &mut Vec<Vec<char>>, y: usize, x: usize, node: &LayoutNode) 
 fn draw_edge(
     canvas: &mut Vec<Vec<char>>,
     from_y: usize,
-    from_x: usize,
+    _from_x: usize,
     to_y: usize,
     to_x: usize,
 ) {
     let mut y = from_y;
 
-    // Vertical segment: source bottom to bend row
-    while y < to_y {
-        if y + 1 < canvas.len() && from_x < canvas[0].len() {
-            if canvas[y + 1][from_x] == ' ' {
-                canvas[y + 1][from_x] = '\u{2502}';
-                y += 1;
-            } else {
-                break;
-            }
-        } else {
-            break;
-        }
-    }
-
-    // Horizontal segment + arrowhead at bend row
-    if from_x != to_x && y < canvas.len() {
-        let start = to_x.min(from_x);
-        let end = to_x.max(from_x);
-        for i in start..=end {
-            if i < canvas[0].len() && canvas[y][i] == ' ' {
-                canvas[y][i] = '\u{2500}';
-            }
-        }
-        // Arrowhead at source's x (end of horizontal line)
-        if from_x < canvas[0].len() {
-            canvas[y][from_x] = '\u{25BC}';
-        }
-    }
-
-    // Vertical segment: bend row to target top (at target's x)
+    // Vertical segment at target's x
     while y < to_y {
         if y + 1 < canvas.len() && to_x < canvas[0].len() {
             if canvas[y + 1][to_x] == ' ' {
@@ -358,7 +339,7 @@ fn draw_edge(
         }
     }
 
-    // Arrowhead at final position
+    // Arrowhead
     if y < canvas.len() && to_x < canvas[0].len() {
         canvas[y][to_x] = '\u{25BC}';
     }
