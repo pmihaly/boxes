@@ -231,6 +231,13 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
         draw_box(&mut canvas, start_y, start_x, node);
     }
 
+    // Compute incoming edge index per target so converging edges spread across the target's bottom.
+    let mut incoming_count: HashMap<String, usize> = HashMap::new();
+    for (_from_name, to_name) in &layout.edges {
+        *incoming_count.entry(to_name.clone()).or_default() += 1;
+    }
+
+    let mut incoming_idx: HashMap<String, usize> = HashMap::new();
     for (from_name, to_name) in &layout.edges {
         let from_node = layout.nodes.iter().find(|n| n.name == *from_name);
         let to_node = layout.nodes.iter().find(|n| n.name == *to_name);
@@ -239,8 +246,18 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
             let to_y = get_offset(to.row).saturating_sub(1).max(from_y + 1);
 
             let from_cx = from.col + from.width / 2;
-            let to_cx = to.col + to.width / 2;
 
+            let idx = *incoming_idx.entry(to_name.clone()).or_insert(0);
+            let count = incoming_count[to_name];
+            let to_cx = if count == 1 {
+                to.col + to.width / 2
+            } else {
+                let spread = (to.width - 2).max(count) as f64;
+                let step = spread / (count as f64 + 1.0);
+                (to.col as f64 + 1.0 + step * (idx as f64 + 1.0)) as usize
+            };
+
+            incoming_idx.insert(to_name.clone(), idx + 1);
             draw_edge(&mut canvas, from_y, from_cx, to_y, to_cx);
         }
     }
@@ -319,29 +336,51 @@ fn draw_box(canvas: &mut Vec<Vec<char>>, y: usize, x: usize, node: &LayoutNode) 
 fn draw_edge(
     canvas: &mut Vec<Vec<char>>,
     from_y: usize,
-    _from_x: usize,
+    from_x: usize,
     to_y: usize,
     to_x: usize,
 ) {
-    let mut y = from_y;
+    let canvas_h = canvas.len();
+    let canvas_w = canvas[0].len();
 
-    // Vertical segment at target's x
-    while y < to_y {
-        if y + 1 < canvas.len() && to_x < canvas[0].len() {
-            if canvas[y + 1][to_x] == ' ' {
-                canvas[y + 1][to_x] = '\u{2502}';
-                y += 1;
-            } else {
-                break;
-            }
-        } else {
-            break;
+    // L-shaped path: vertical down from source, horizontal, then vertical to target.
+    let mid_y = from_y + 1;
+
+    // Vertical segment: from_y → mid_y at from_x
+    for y in from_y..=mid_y {
+        if y < canvas_h && from_x < canvas_w {
+            canvas[y][from_x] = '\u{2502}';
         }
     }
 
-    // Arrowhead
-    if y < canvas.len() && to_x < canvas[0].len() {
-        canvas[y][to_x] = '\u{25BC}';
+    // Horizontal segment: from_x → to_x at mid_y
+    let (h_start, h_end) = if from_x <= to_x {
+        (from_x, to_x)
+    } else {
+        (to_x, from_x)
+    };
+    for x in h_start..=h_end {
+        if mid_y < canvas_h && x < canvas_w {
+            if canvas[mid_y][x] == ' ' {
+                canvas[mid_y][x] = '\u{2500}';
+            }
+        }
+    }
+
+    // Vertical segment: mid_y → to_y at to_x
+    for y in (mid_y + 1)..=to_y {
+        if y < canvas_h && to_x < canvas_w {
+            if canvas[y][to_x] == ' ' {
+                canvas[y][to_x] = '\u{2502}';
+            } else {
+                break;
+            }
+        }
+    }
+
+    // Arrowhead at to_y
+    if to_y < canvas_h && to_x < canvas_w {
+        canvas[to_y][to_x] = '\u{25BC}';
     }
 }
 
@@ -359,4 +398,102 @@ fn render_to_string(canvas: &[Vec<char>]) -> String {
     }
 
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compute_layout, render, topo_sort};
+    use crate::parse::parse;
+
+    fn simple_two_nodes() -> String {
+        "A\nBody A\n\nB\nBody B\n\nA -> B".to_string()
+    }
+
+    #[test]
+    fn topo_sort_linear() {
+        let parsed = parse(&simple_two_nodes());
+        let order = topo_sort(&parsed).unwrap();
+        assert_eq!(order, vec!["A", "B"]);
+    }
+
+    #[test]
+    fn topo_sort_diamond() {
+        let input = "A\n\nB\n\nC\n\nD\n\nA -> B\n\nA -> C\n\nB -> D\n\nC -> D";
+        let parsed = parse(input);
+        let order = topo_sort(&parsed).unwrap();
+        assert!(order[0] == "A");
+        assert!(order[order.len() - 1] == "D");
+    }
+
+    #[test]
+    fn topo_sort_cycle_error() {
+        let input = "A\n\nB\n\nA -> B\n\nB -> A";
+        let parsed = parse(input);
+        let err = topo_sort(&parsed).unwrap_err();
+        assert!(err.contains("cycle"));
+    }
+
+    #[test]
+    fn topo_sort_unsorted_input() {
+        let input = "C\n\nB\n\nA\n\nA -> B\n\nB -> C";
+        let parsed = parse(input);
+        let order = topo_sort(&parsed).unwrap();
+        assert_eq!(order, vec!["A", "B", "C"]);
+    }
+
+    #[test]
+    fn render_empty_graph() {
+        let parsed = parse("");
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        assert_eq!(output, "");
+    }
+
+    #[test]
+    fn render_single_node() {
+        let parsed = parse("X");
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        assert!(output.contains("X"));
+    }
+
+    #[test]
+    fn render_two_nodes_with_edge() {
+        let parsed = parse(&simple_two_nodes());
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        assert!(output.contains("A"));
+        assert!(output.contains("B"));
+        assert!(output.contains('\u{25BC}'));
+    }
+
+    #[test]
+    fn unknown_edge_target_fails_with_cycle() {
+        // Unknown nodes referenced by edges inflate topo sort count,
+        // triggering the cycle detector.
+        let parsed = parse("A\n\nA -> Missing");
+        let err = compute_layout(&parsed).unwrap_err();
+        assert!(err.contains("cycle"));
+    }
+
+    #[test]
+    fn render_multiple_rows() {
+        let input = "A\n\nB\n\nC\n\nA -> B\n\nB -> C";
+        let parsed = parse(input);
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        assert!(output.contains("A"));
+        assert!(output.contains("B"));
+        assert!(output.contains("C"));
+        let arrow_count = output.matches('\u{25BC}').count();
+        assert_eq!(arrow_count, 2);
+    }
+
+    #[test]
+    fn render_wide_node() {
+        let parsed = parse("VeryLongNodeName\nSome body text here");
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        assert!(output.contains("VeryLongNodeName"));
+    }
 }

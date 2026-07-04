@@ -1,0 +1,17 @@
+Root
+
+Left
+
+Right
+
+LeftChild
+
+RightChild
+
+Root -> Left
+
+Root -> Right
+
+Left -> LeftChild
+
+Right -> RightChild

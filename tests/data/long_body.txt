@@ -1,0 +1,8 @@
+A
+A body for A
+A body for A continues on this line and should be wrapped to fit within the box that is drawn around the node text
+
+B
+Short
+
+A -> B
