@@ -1,0 +1,5 @@
+API Gateway -> Auth Service
+
+Auth Service -> User Service
+
+API Gateway -> User Service

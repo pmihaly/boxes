@@ -27,16 +27,13 @@ impl Canvas {
         }
     }
 
-    fn get(&self, y: usize, x: usize) -> char {
-        self.grid.get(y).and_then(|row| row.get(x)).copied().unwrap_or(' ')
-    }
-
     pub fn draw_box(&mut self, y: usize, x: usize, node: &LayoutNode) {
         let (w, h) = (node.width, node.height);
 
-        for i in 0..w {
-            self.set(y, x + i, ' ');
-            self.set(y + h - 1, x + i, ' ');
+        for row in 0..h {
+            for col in 0..w {
+                self.set(y + row, x + col, ' ');
+            }
         }
 
         self.set(y, x, '\u{250C}');
@@ -81,9 +78,6 @@ impl Canvas {
         if from_cx == to_cx || (from_cx as isize - to_cx as isize).abs() == 1 {
             let cx = from_cx.min(to_cx);
             for yy in from_y..to_y {
-                if self.get(yy, cx) != ' ' {
-                    break;
-                }
                 self.set(yy, cx, '\u{2502}');
             }
             self.set(to_y, cx, '\u{25BC}');
@@ -94,9 +88,6 @@ impl Canvas {
         let mid_y = mid_y.max(from_y + 1).min(to_y.saturating_sub(2));
 
         for yy in from_y..mid_y {
-            if self.get(yy, from_cx) != ' ' {
-                break;
-            }
             self.set(yy, from_cx, '\u{2502}');
         }
 
@@ -106,10 +97,6 @@ impl Canvas {
             (to_cx + 1, from_cx)
         };
         for xx in h_start..h_end {
-            let ch = self.get(mid_y, xx);
-            if ch != ' ' && ch != '\u{2500}' {
-                break;
-            }
             self.set(mid_y, xx, '\u{2500}');
         }
 
@@ -120,9 +107,6 @@ impl Canvas {
         self.set(mid_y, to_cx, corner_to);
 
         for yy in (mid_y + 1)..to_y {
-            if self.get(yy, to_cx) != ' ' {
-                break;
-            }
             self.set(yy, to_cx, '\u{2502}');
         }
         self.set(to_y, to_cx, '\u{25BC}');
@@ -330,11 +314,6 @@ pub fn render(layout: &GraphLayout) -> String {
         })
         .collect();
 
-    for node in &layout.nodes {
-        let start_y = *row_offset.get(&node.row).unwrap();
-        canvas.draw_box(start_y, node.col, node);
-    }
-
     let mut incoming: HashMap<NodeName, (usize, usize)> = HashMap::new();
     let mut outgoing: HashMap<NodeName, (usize, usize)> = HashMap::new();
     for edge in &layout.edges {
@@ -368,6 +347,11 @@ pub fn render(layout: &GraphLayout) -> String {
         };
 
         canvas.draw_edge(from_y, from_cx, to_y, to_cx);
+    }
+
+    for node in &layout.nodes {
+        let start_y = *row_offset.get(&node.row).unwrap();
+        canvas.draw_box(start_y, node.col, node);
     }
 
     canvas.to_render_string()
@@ -466,5 +450,108 @@ mod tests {
         let layout = compute_layout(&parsed).unwrap();
         let output = render(&layout);
         assert!(output.contains("VeryLongNodeName"));
+    }
+
+    #[test]
+    fn render_skip_edge_box_interior_clean() {
+        let input = "A\n\nB\n\nC\n\nA -> B\n\nB -> C\n\nA -> C";
+        let parsed = parse(input);
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        for line in output.lines() {
+            if line.contains("B") {
+                let chars: Vec<char> = line.chars().collect();
+                let positions: Vec<usize> = chars
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| **c == '\u{2502}')
+                    .map(|(i, _)| i)
+                    .collect();
+                if positions.len() >= 2 {
+                    let interior: Vec<char> = chars[positions[0] + 1..positions[positions.len() - 1]].to_vec();
+                    assert!(
+                        !interior.contains(&'\u{25BC}') && !interior.contains(&'\u{2502}'),
+                        "edge chars inside B box: {line:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn render_diamond_box_interior_clean() {
+        let input = "A\n\nB\n\nC\n\nD\n\nA -> B\n\nA -> C\n\nB -> D\n\nC -> D\n\nA -> D";
+        let parsed = parse(input);
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        assert!(output.contains("A"));
+        assert!(output.contains("B"));
+        assert!(output.contains("C"));
+        assert!(output.contains("D"));
+        let arrow_count = output.matches('\u{25BC}').count();
+        assert_eq!(arrow_count, 5, "expected 5 arrows for diamond with skip: A->B, A->C, B->D, C->D, A->D");
+    }
+
+    #[test]
+    fn render_chain_skip_no_edge_in_middle_box() {
+        let input = "X\n\nY\n\nZ\n\nX -> Y\n\nY -> Z\n\nX -> Z";
+        let parsed = parse(input);
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        let lines: Vec<&str> = output.lines().collect();
+        let edge_chars = ['\u{2502}', '\u{25BC}'];
+        for line in &lines {
+            if line.contains("Y") {
+                let chars: Vec<char> = line.chars().collect();
+                let positions: Vec<usize> = chars
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| **c == '\u{2502}')
+                    .map(|(i, _)| i)
+                    .collect();
+                if positions.len() >= 2 {
+                    let left = positions[0];
+                    let right = positions[positions.len() - 1];
+                    let interior: Vec<char> = chars[left + 1..right].to_vec();
+                    for ch in &interior {
+                        assert!(
+                            !edge_chars.contains(ch),
+                            "edge char '{ch}' found inside Y box interior: {line:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn render_full_mesh_boxes_clean() {
+        let input = "A\n\nB\n\nC\n\nD\n\nA -> B\n\nA -> C\n\nA -> D\n\nB -> C\n\nB -> D\n\nC -> D";
+        let parsed = parse(input);
+        let layout = compute_layout(&parsed).unwrap();
+        let output = render(&layout);
+        assert!(output.contains("A"));
+        assert!(output.contains("B"));
+        assert!(output.contains("C"));
+        assert!(output.contains("D"));
+        let lines: Vec<&str> = output.lines().collect();
+        for line in &lines {
+            let chars: Vec<char> = line.chars().collect();
+            let positions: Vec<usize> = chars
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| **c == '\u{2502}')
+                .map(|(i, _)| i)
+                .collect();
+            if positions.len() >= 2 {
+                let left = positions[0];
+                let right = positions[positions.len() - 1];
+                let interior: Vec<char> = chars[left + 1..right].to_vec();
+                assert!(
+                    !interior.contains(&'\u{25BC}'),
+                    "arrow inside box border: {line:?}"
+                );
+            }
+        }
     }
 }

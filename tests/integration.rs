@@ -149,3 +149,158 @@ fn stdin_with_edges_succeeds() {
 fn stdin_empty_succeeds() {
     cmd().write_stdin("").assert().success();
 }
+
+// --- Skip-edge / box-cleansing tests ---
+
+fn interior_between_borders(line: &str) -> Vec<char> {
+    let chars: Vec<char> = line.chars().collect();
+    let positions: Vec<usize> = chars
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c == '\u{2502}')
+        .map(|(i, _)| i)
+        .collect();
+    if positions.len() >= 2 {
+        chars[positions[0] + 1..positions[positions.len() - 1]].to_vec()
+    } else {
+        vec![]
+    }
+}
+
+#[test]
+fn three_edges_succeeds() {
+    cmd().arg("tests/data/three_edges.txt").assert().success();
+}
+
+#[test]
+fn three_edges_has_skip_edge_arrows() {
+    let stdout = run_file_stdout("tests/data/three_edges.txt");
+    let arrow_count = stdout.matches('\u{25BC}').count();
+    assert_eq!(arrow_count, 3, "expected arrows for API Gateway->Auth Service, Auth Service->User Service, API Gateway->User Service");
+}
+
+#[test]
+fn three_edges_middle_box_clean() {
+    let stdout = run_file_stdout("tests/data/three_edges.txt");
+    for line in stdout.lines() {
+        if line.contains("Auth Service") {
+            let interior = interior_between_borders(line);
+            assert!(
+                !interior.contains(&'\u{25BC}') && !interior.contains(&'\u{2502}'),
+                "edge chars inside Auth Service box: {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn diamond_skip_succeeds() {
+    cmd().arg("tests/data/diamond_skip.txt").assert().success();
+}
+
+#[test]
+fn diamond_skip_all_nodes_present() {
+    let stdout = run_file_stdout("tests/data/diamond_skip.txt");
+    for node in &["Top", "MidLeft", "MidRight", "Bottom"] {
+        assert!(stdout.contains(node), "missing node: {node}");
+    }
+}
+
+#[test]
+fn diamond_skip_middle_boxes_clean() {
+    let stdout = run_file_stdout("tests/data/diamond_skip.txt");
+    for line in stdout.lines() {
+        if line.contains("MidLeft") || line.contains("MidRight") {
+            let interior = interior_between_borders(line);
+            assert!(
+                !interior.contains(&'\u{25BC}'),
+                "arrow inside middle box: {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn deep_chain_skip_succeeds() {
+    cmd().arg("tests/data/deep_chain_skip.txt").assert().success();
+}
+
+#[test]
+fn deep_chain_skip_all_nodes_present() {
+    let stdout = run_file_stdout("tests/data/deep_chain_skip.txt");
+    for node in &["Level1", "Level2", "Level3", "Level4"] {
+        assert!(stdout.contains(node), "missing node: {node}");
+    }
+}
+
+#[test]
+fn deep_chain_skip_intermediate_boxes_clean() {
+    let stdout = run_file_stdout("tests/data/deep_chain_skip.txt");
+    for line in stdout.lines() {
+        if line.contains("Level2") || line.contains("Level3") {
+            let interior = interior_between_borders(line);
+            assert!(
+                !interior.contains(&'\u{25BC}'),
+                "arrow inside intermediate box: {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn full_mesh_succeeds() {
+    cmd().arg("tests/data/full_mesh.txt").assert().success();
+}
+
+#[test]
+fn full_mesh_all_nodes_present() {
+    let stdout = run_file_stdout("tests/data/full_mesh.txt");
+    for node in &["A", "B", "C", "D"] {
+        assert!(stdout.contains(node), "missing node: {node}");
+    }
+}
+
+#[test]
+fn full_mesh_boxes_clean() {
+    let stdout = run_file_stdout("tests/data/full_mesh.txt");
+    let node_names = ["A", "B", "C", "D"];
+    for line in stdout.lines() {
+        let is_node_line = node_names.iter().any(|n| line.contains(n));
+        if is_node_line {
+            let interior = interior_between_borders(line);
+            assert!(
+                !interior.contains(&'\u{25BC}'),
+                "arrow inside box on node line: {line:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn complex_web_succeeds() {
+    cmd().arg("tests/data/complex_web.txt").assert().success();
+}
+
+#[test]
+fn complex_web_all_nodes_present() {
+    let stdout = run_file_stdout("tests/data/complex_web.txt");
+    for node in &["Entry", "Middle1", "Middle2", "Middle3", "Exit"] {
+        assert!(stdout.contains(node), "missing node: {node}");
+    }
+}
+
+#[test]
+fn complex_web_boxes_clean() {
+    let stdout = run_file_stdout("tests/data/complex_web.txt");
+    let node_names = ["Entry", "Middle1", "Middle2", "Middle3", "Exit"];
+    for line in stdout.lines() {
+        let is_node_line = node_names.iter().any(|n| line.contains(n));
+        if is_node_line {
+            let interior = interior_between_borders(line);
+            assert!(
+                !interior.contains(&'\u{25BC}'),
+                "arrow inside box on node line: {line:?}"
+            );
+        }
+    }
+}
