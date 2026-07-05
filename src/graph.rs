@@ -190,7 +190,7 @@ pub fn compute_layout(parsed: &ParsedGraph) -> Result<GraphLayout, String> {
     for (name, body) in &parsed.nodes {
         let name_len = name.as_ref().chars().count();
         let wrapped_lines = if body.is_empty() {
-            vec![name.to_string()]
+            Vec::new()
         } else {
             let body_chars = body.as_ref().chars().count();
             let est_width = name_len.max(body_chars / 3).clamp(10, 40);
