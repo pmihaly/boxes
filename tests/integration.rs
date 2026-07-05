@@ -51,8 +51,6 @@ fn stdin_input_succeeds() {
         .success();
 }
 
-// --- Chain tests ---
-
 #[test]
 fn chain_three_nodes_succeeds() {
     cmd().arg("tests/data/chain.txt").assert().success();
@@ -64,8 +62,6 @@ fn chain_output_contains_arrows() {
     let arrow_count = stdout.matches('\u{25BC}').count();
     assert_eq!(arrow_count, 2);
 }
-
-// --- Diamond tests ---
 
 #[test]
 fn diamond_succeeds() {
@@ -87,8 +83,6 @@ fn diamond_has_three_arrows() {
     assert_eq!(arrow_count, 3);
 }
 
-// --- Cycle tests ---
-
 #[test]
 fn cycle_fails() {
     cmd().arg("tests/data/cycle.txt").assert().failure();
@@ -103,8 +97,6 @@ fn cycle_error_message_mentions_cycle() {
         .stderr(predicates::str::contains("cycle"));
 }
 
-// --- Empty input tests ---
-
 #[test]
 fn empty_file_succeeds() {
     cmd().arg("tests/data/empty.txt").assert().success();
@@ -115,8 +107,6 @@ fn empty_file_produces_no_output() {
     let stdout = run_file_stdout("tests/data/empty.txt");
     assert!(stdout.trim().is_empty());
 }
-
-// --- Long body tests ---
 
 #[test]
 fn long_body_succeeds() {
@@ -129,8 +119,6 @@ fn long_body_output_contains_nodes() {
     assert!(stdout.contains("A"));
     assert!(stdout.contains("B"));
 }
-
-// --- Tree tests ---
 
 #[test]
 fn tree_succeeds() {
@@ -151,8 +139,6 @@ fn tree_has_four_arrows() {
     let arrow_count = stdout.matches('\u{25BC}').count();
     assert_eq!(arrow_count, 4);
 }
-
-// --- Stdin edge cases ---
 
 #[test]
 fn stdin_with_edges_succeeds() {

@@ -196,7 +196,6 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
         row_groups.entry(node.row).or_default().push(node);
     }
 
-    // Compute per-row max widths and max heights for canvas sizing and stride
     let mut row_max_widths: HashMap<usize, usize> = HashMap::new();
     let mut row_max_heights: HashMap<usize, usize> = HashMap::new();
     for (&_row, group) in &row_groups {
@@ -234,7 +233,6 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
         draw_box(&mut canvas, start_y, start_x, node);
     }
 
-    // Compute incoming edge index per target so converging edges spread across the target's bottom.
     let mut incoming_count: HashMap<String, usize> = HashMap::new();
     for (_from_name, to_name) in &layout.edges {
         *incoming_count.entry(to_name.clone()).or_default() += 1;
@@ -354,14 +352,12 @@ fn draw_edge(
 
     let mid_y = from_y + 1;
 
-    // Vertical segment: from_y → mid_y at from_x
     for y in from_y..=mid_y {
         if y < canvas_h && from_x < canvas_w {
             canvas[y][from_x] = '\u{2502}';
         }
     }
 
-    // Horizontal segment: from_x → spread_x at mid_y (extends toward target)
     let h_start = from_x.min(spread_x);
     let h_end = from_x.max(spread_x);
     for x in h_start..=h_end {
@@ -370,7 +366,6 @@ fn draw_edge(
         }
     }
 
-    // Vertical segment: mid_y → to_y at to_cx (target center, always one arrowhead)
     for y in (mid_y + 1)..=to_y {
         if !(y < canvas_h && to_cx < canvas_w && canvas[y][to_cx] == ' ') {
             break;
@@ -378,7 +373,6 @@ fn draw_edge(
         canvas[y][to_cx] = '\u{2502}';
     }
 
-    // Arrowhead at to_y, to_cx
     if to_y < canvas_h && to_cx < canvas_w {
         canvas[to_y][to_cx] = '\u{25BC}';
     }
@@ -469,8 +463,6 @@ mod tests {
 
     #[test]
     fn unknown_edge_target_fails_with_cycle() {
-        // Unknown nodes referenced by edges inflate topo sort count,
-        // triggering the cycle detector.
         let parsed = parse("A\n\nA -> Missing");
         let err = compute_layout(&parsed).unwrap_err();
         assert!(err.contains("cycle"));

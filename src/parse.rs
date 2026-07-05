@@ -133,7 +133,6 @@ mod tests {
 
     #[test]
     fn multiple_edges_same_paragraph() {
-        // Each paragraph is one line -> one edge per paragraph
         let input = "A -> B\n\nA -> C";
         let g = parse(input);
         assert_eq!(g.edges.len(), 2);
@@ -149,7 +148,6 @@ mod tests {
 
     #[test]
     fn node_with_arrow_in_body() {
-        // Multi-line paragraph with arrow syntax in body is a node, not an edge
         let input = "Foo\nA -> B is mentioned here";
         let g = parse(input);
         assert_eq!(g.nodes.len(), 1);
@@ -158,7 +156,6 @@ mod tests {
 
     #[test]
     fn node_name_with_arrow() {
-        // Single line with arrow is parsed as edge
         let input = "A -> B";
         let g = parse(input);
         assert!(g.nodes.is_empty());
