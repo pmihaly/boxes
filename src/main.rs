@@ -30,6 +30,7 @@ fn read_input(input: Option<String>) -> Result<String, String> {
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string()))
+        .with_writer(std::io::stderr)
         .init();
 
     let cli = Cli::parse();
@@ -39,6 +40,11 @@ fn main() {
     });
 
     let parsed = parse::parse(&input);
+    if parsed.nodes.is_empty() && parsed.edges.is_empty() {
+        tracing::warn!("empty input, nothing to render");
+        return;
+    }
+
     let layout = graph::compute_layout(&parsed).unwrap_or_else(|e| {
         eprintln!("Error: {}", e);
         std::process::exit(1);
