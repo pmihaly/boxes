@@ -63,12 +63,9 @@ impl Canvas {
             if line_y >= self.rows() {
                 break;
             }
-            let line_chars: Vec<char> = line.chars().collect();
-            for (j, &ch) in line_chars.iter().enumerate() {
-                let px = x + 1 + j;
-                if px < x + w - 1 {
-                    self.set(line_y, px, ch);
-                }
+            let limit = (x + w - 1).saturating_sub(x + 1);
+            for (j, ch) in line.chars().take(limit).enumerate() {
+                self.set(line_y, x + 1 + j, ch);
             }
         }
     }
@@ -171,12 +168,12 @@ pub fn compute_layout(parsed: &ParsedGraph) -> Result<GraphLayout, String> {
 
     let mut depths: HashMap<NodeName, usize> = HashMap::new();
     for name in &topo_order {
-        let mut max_parent_depth = 0usize;
-        for edge in &parsed.edges {
-            if edge.to == *name && let Some(&d) = depths.get(&edge.from) {
-                max_parent_depth = max_parent_depth.max(d + 1);
-            }
-        }
+        let max_parent_depth = parsed.edges.iter()
+            .filter(|edge| edge.to == *name)
+            .filter_map(|edge| depths.get(&edge.from).copied())
+            .map(|d| d + 1)
+            .max()
+            .unwrap_or(0);
         depths.insert(name.clone(), max_parent_depth);
     }
 
@@ -197,10 +194,7 @@ pub fn compute_layout(parsed: &ParsedGraph) -> Result<GraphLayout, String> {
             word_wrap(body.as_ref(), est_width)
         };
 
-        let mut max_line_len = 0;
-        for l in &wrapped_lines {
-            max_line_len = max_line_len.max(l.chars().count());
-        }
+        let max_line_len = wrapped_lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
         let width = name_len.max(max_line_len) + 2;
         let height = wrapped_lines.len() + 3;
 
@@ -262,13 +256,9 @@ fn topo_sort(parsed: &ParsedGraph) -> Result<Vec<NodeName>, String> {
 
     while let Some(node) = queue.pop_front() {
         order.push(node.clone());
-        for neighbor in adj.get(&node).cloned().unwrap_or_default() {
-            let deg = in_degree.entry(neighbor.clone()).or_default();
-            *deg -= 1;
-            if *deg == 0 {
-                queue.push_back(neighbor);
-            }
-        }
+        let neighbors = adj.get(&node).cloned().unwrap_or_default();
+        let newly_ready = decrease_in_degree(&mut in_degree, neighbors);
+        queue.extend(newly_ready);
     }
 
     if order.len() == parsed.nodes.len() {
@@ -276,6 +266,14 @@ fn topo_sort(parsed: &ParsedGraph) -> Result<Vec<NodeName>, String> {
     } else {
         Err("cycle detected in graph".to_string())
     }
+}
+
+fn decrease_in_degree(degrees: &mut HashMap<NodeName, usize>, neighbors: Vec<NodeName>) -> Vec<NodeName> {
+    neighbors.into_iter().filter_map(|neighbor| {
+        let deg = degrees.entry(neighbor.clone()).or_default();
+        *deg -= 1;
+        (*deg == 0).then_some(neighbor)
+    }).collect()
 }
 
 fn edge_center(count: usize, idx: usize, node_col: usize, node_width: usize) -> usize {
@@ -311,41 +309,29 @@ pub fn render(layout: &GraphLayout) -> String {
         row_max_heights.insert(row, max_h);
     }
 
-    let mut min_row: Option<usize> = None;
-    let mut max_row: Option<usize> = None;
-    for n in &layout.nodes {
-        min_row = Some(match min_row {
-            Some(m) => m.min(n.row),
-            None => n.row,
-        });
-        max_row = Some(match max_row {
-            Some(m) => m.max(n.row),
-            None => n.row,
-        });
-    }
-    let (Some(min_row), Some(max_row)) = (min_row, max_row) else {
+    let (Some(min_row), Some(max_row)) = (
+        layout.nodes.iter().map(|n| n.row).min(),
+        layout.nodes.iter().map(|n| n.row).max(),
+    ) else {
         return Canvas::new(0, 0).to_render_string();
     };
 
-    let mut max_width = 0;
-    for &w in row_max_widths.values() {
-        max_width = max_width.max(w);
-    }
+    let max_width = *row_max_widths.values().max().unwrap_or(&0);
 
     let row_gap = 3;
-    let mut canvas_height = 0usize;
-    for r in min_row..=max_row {
-        canvas_height += row_max_heights.get(&r).copied().unwrap_or(0) + row_gap;
-    }
-    canvas_height = canvas_height.max(1);
+    let canvas_height = (min_row..=max_row)
+        .map(|r| row_max_heights.get(&r).copied().unwrap_or(0) + row_gap)
+        .sum::<usize>()
+        .max(1);
     let mut canvas = Canvas::new(max_width, canvas_height);
 
-    let mut row_offset: HashMap<usize, usize> = HashMap::new();
-    let mut running = 0;
-    for r in min_row..=max_row {
-        row_offset.insert(r, running);
-        running += row_max_heights.get(&r).copied().unwrap_or(0) + row_gap;
-    }
+    let row_offset: HashMap<usize, usize> = (min_row..=max_row)
+        .scan(0, |state, r| {
+            let offset = *state;
+            *state += row_max_heights.get(&r).copied().unwrap_or(0) + row_gap;
+            Some((r, offset))
+        })
+        .collect();
 
     for node in &layout.nodes {
         let start_y = *row_offset.get(&node.row).unwrap();
