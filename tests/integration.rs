@@ -4,25 +4,25 @@ fn cmd() -> Command {
     Command::cargo_bin("boxes").unwrap()
 }
 
-#[test]
-fn three_nodes_with_edges_succeeds() {
-    cmd()
-        .arg("tests/data/three_nodes.txt")
-        .assert()
-        .success();
-}
-
-#[test]
-fn three_nodes_output_contains_all_nodes() {
+fn run_file_stdout(path: &str) -> String {
     let output = cmd()
-        .arg("tests/data/three_nodes.txt")
+        .arg(path)
         .assert()
         .success()
         .get_output()
         .stdout
         .clone();
+    String::from_utf8(output).unwrap()
+}
 
-    let stdout = String::from_utf8(output).unwrap();
+#[test]
+fn three_nodes_with_edges_succeeds() {
+    cmd().arg("tests/data/three_nodes.txt").assert().success();
+}
+
+#[test]
+fn three_nodes_output_contains_all_nodes() {
+    let stdout = run_file_stdout("tests/data/three_nodes.txt");
     assert!(stdout.contains("Node A"));
     assert!(stdout.contains("Node B"));
     assert!(stdout.contains("Node C"));
@@ -30,26 +30,17 @@ fn three_nodes_output_contains_all_nodes() {
 
 #[test]
 fn single_node_succeeds() {
-    cmd()
-        .arg("tests/data/single_node.txt")
-        .assert()
-        .success();
+    cmd().arg("tests/data/single_node.txt").assert().success();
 }
 
 #[test]
 fn no_edges_succeeds() {
-    cmd()
-        .arg("tests/data/no_edges.txt")
-        .assert()
-        .success();
+    cmd().arg("tests/data/no_edges.txt").assert().success();
 }
 
 #[test]
 fn nonexistent_file_fails() {
-    cmd()
-        .arg("tests/data/nonexistent.txt")
-        .assert()
-        .failure();
+    cmd().arg("tests/data/nonexistent.txt").assert().failure();
 }
 
 #[test]
@@ -64,23 +55,12 @@ fn stdin_input_succeeds() {
 
 #[test]
 fn chain_three_nodes_succeeds() {
-    cmd()
-        .arg("tests/data/chain.txt")
-        .assert()
-        .success();
+    cmd().arg("tests/data/chain.txt").assert().success();
 }
 
 #[test]
 fn chain_output_contains_arrows() {
-    let output = cmd()
-        .arg("tests/data/chain.txt")
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-
-    let stdout = String::from_utf8(output).unwrap();
+    let stdout = run_file_stdout("tests/data/chain.txt");
     let arrow_count = stdout.matches('\u{25BC}').count();
     assert_eq!(arrow_count, 2);
 }
@@ -89,39 +69,20 @@ fn chain_output_contains_arrows() {
 
 #[test]
 fn diamond_succeeds() {
-    cmd()
-        .arg("tests/data/diamond.txt")
-        .assert()
-        .success();
+    cmd().arg("tests/data/diamond.txt").assert().success();
 }
 
 #[test]
 fn diamond_output_contains_all_nodes() {
-    let output = cmd()
-        .arg("tests/data/diamond.txt")
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-
-    let stdout = String::from_utf8(output).unwrap();
+    let stdout = run_file_stdout("tests/data/diamond.txt");
     for node in &["A", "B", "C", "D"] {
         assert!(stdout.contains(node), "missing node: {}", node);
     }
 }
 
 #[test]
-fn diamond_has_four_arrows() {
-    let output = cmd()
-        .arg("tests/data/diamond.txt")
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-
-    let stdout = String::from_utf8(output).unwrap();
+fn diamond_has_three_arrows() {
+    let stdout = run_file_stdout("tests/data/diamond.txt");
     let arrow_count = stdout.matches('\u{25BC}').count();
     assert_eq!(arrow_count, 3);
 }
@@ -130,10 +91,7 @@ fn diamond_has_four_arrows() {
 
 #[test]
 fn cycle_fails() {
-    cmd()
-        .arg("tests/data/cycle.txt")
-        .assert()
-        .failure();
+    cmd().arg("tests/data/cycle.txt").assert().failure();
 }
 
 #[test]
@@ -149,23 +107,12 @@ fn cycle_error_message_mentions_cycle() {
 
 #[test]
 fn empty_file_succeeds() {
-    cmd()
-        .arg("tests/data/empty.txt")
-        .assert()
-        .success();
+    cmd().arg("tests/data/empty.txt").assert().success();
 }
 
 #[test]
 fn empty_file_produces_no_output() {
-    let output = cmd()
-        .arg("tests/data/empty.txt")
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-
-    let stdout = String::from_utf8(output).unwrap();
+    let stdout = run_file_stdout("tests/data/empty.txt");
     assert!(stdout.trim().is_empty());
 }
 
@@ -173,23 +120,12 @@ fn empty_file_produces_no_output() {
 
 #[test]
 fn long_body_succeeds() {
-    cmd()
-        .arg("tests/data/long_body.txt")
-        .assert()
-        .success();
+    cmd().arg("tests/data/long_body.txt").assert().success();
 }
 
 #[test]
 fn long_body_output_contains_nodes() {
-    let output = cmd()
-        .arg("tests/data/long_body.txt")
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-
-    let stdout = String::from_utf8(output).unwrap();
+    let stdout = run_file_stdout("tests/data/long_body.txt");
     assert!(stdout.contains("A"));
     assert!(stdout.contains("B"));
 }
@@ -198,23 +134,12 @@ fn long_body_output_contains_nodes() {
 
 #[test]
 fn tree_succeeds() {
-    cmd()
-        .arg("tests/data/tree.txt")
-        .assert()
-        .success();
+    cmd().arg("tests/data/tree.txt").assert().success();
 }
 
 #[test]
 fn tree_output_contains_all_nodes() {
-    let output = cmd()
-        .arg("tests/data/tree.txt")
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-
-    let stdout = String::from_utf8(output).unwrap();
+    let stdout = run_file_stdout("tests/data/tree.txt");
     for node in &["Root", "Left", "Right", "LeftChild", "RightChild"] {
         assert!(stdout.contains(node), "missing node: {}", node);
     }
@@ -222,15 +147,7 @@ fn tree_output_contains_all_nodes() {
 
 #[test]
 fn tree_has_four_arrows() {
-    let output = cmd()
-        .arg("tests/data/tree.txt")
-        .assert()
-        .success()
-        .get_output()
-        .stdout
-        .clone();
-
-    let stdout = String::from_utf8(output).unwrap();
+    let stdout = run_file_stdout("tests/data/tree.txt");
     let arrow_count = stdout.matches('\u{25BC}').count();
     assert_eq!(arrow_count, 4);
 }
@@ -239,16 +156,10 @@ fn tree_has_four_arrows() {
 
 #[test]
 fn stdin_with_edges_succeeds() {
-    cmd()
-        .write_stdin("X\n\nY\n\nX -> Y\n")
-        .assert()
-        .success();
+    cmd().write_stdin("X\n\nY\n\nX -> Y\n").assert().success();
 }
 
 #[test]
 fn stdin_empty_succeeds() {
-    cmd()
-        .write_stdin("")
-        .assert()
-        .success();
+    cmd().write_stdin("").assert().success();
 }

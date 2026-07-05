@@ -71,5 +71,5 @@ Paragraphs with a single line matching `A -> B` are edges. Everything else is a 
 - [x] Create sample input files under `tests/data/` for integration tests
 
 ### Polish
-- [ ] Verify output is correct with a sample graph (at least 3 nodes, 2 edges)
-- [ ] Verify edge cases: single node, no edges, cycle detection error message
+- [x] Verify output is correct with a sample graph (at least 3 nodes, 2 edges)
+- [x] Verify edge cases: single node, no edges, cycle detection error message

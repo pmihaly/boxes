@@ -4,6 +4,7 @@
     flake-utils.url = "github:numtide/flake-utils";
     pre-commit-hooks.url = "github:cachix/pre-commit-hooks.nix";
     treefmt-nix.url = "github:numtide/treefmt-nix";
+    rust-overlay.url = "github:oxalica/rust-overlay";
   };
 
   outputs =
@@ -13,14 +14,20 @@
       flake-utils,
       pre-commit-hooks,
       treefmt-nix,
+      rust-overlay,
     }:
     flake-utils.lib.eachDefaultSystem (
       system:
       let
-        pkgs = nixpkgs.legacyPackages.${system};
+        pkgs = import nixpkgs {
+          inherit system;
+          overlays = [ (import rust-overlay) ];
+        };
+        rustToolchain = pkgs.rust-bin.stable.latest.default.override {
+          extensions = [ "clippy" ];
+        };
         deps = with pkgs; [
-          cargo
-          rustc
+          rustToolchain
         ];
 
         treefmtEval = treefmt-nix.lib.evalModule pkgs (
@@ -47,7 +54,7 @@
           formatting = treefmtEval.config.build.check self;
         };
 
-        devShell = nixpkgs.legacyPackages.${system}.mkShell {
+        devShell = pkgs.mkShell {
           inherit (self.checks.${system}.pre-commit-check) shellHook;
           buildInputs = deps;
         };

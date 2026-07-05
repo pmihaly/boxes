@@ -17,17 +17,16 @@ pub fn parse(input: &str) -> ParsedGraph {
 
     for para in paragraphs {
         let lines: Vec<&str> = para.lines().collect();
-        if lines.len() == 1 {
-            if let Some((from, to)) = parse_edge(lines[0]) {
-                graph.edges.push((from, to));
-            } else {
-                graph.nodes.insert(lines[0].trim().to_string(), String::new());
-            }
-        } else {
-            let name = lines[0].trim().to_string();
-            let body = lines[1..].join("\n").trim().to_string();
-            graph.nodes.insert(name, body);
+        if let Some((from, to)) = lines.first().and_then(|l| parse_edge(l)) {
+            graph.edges.push((from, to));
+            continue;
         }
+        let name = lines
+            .first()
+            .map(|l| l.trim().to_string())
+            .unwrap_or_default();
+        let body: String = lines[1..].join("\n").trim().to_string();
+        graph.nodes.insert(name, body);
     }
 
     graph
@@ -35,17 +34,17 @@ pub fn parse(input: &str) -> ParsedGraph {
 
 fn parse_edge(line: &str) -> Option<(String, String)> {
     let line = line.trim();
-    if line.contains("->") {
-        let parts: Vec<&str> = line.splitn(2, "->").collect();
-        if parts.len() == 2 {
-            let from = parts[0].trim();
-            let to = parts[1].trim();
-            if !from.is_empty() && !to.is_empty() {
-                return Some((from.to_string(), to.to_string()));
-            }
-        }
+    if !line.contains("->") {
+        return None;
     }
-    None
+    let parts: Vec<&str> = line.splitn(2, "->").collect();
+    let [from, to] = <[&str; 2]>::try_from(parts.as_slice()).ok()?;
+    let from = from.trim();
+    let to = to.trim();
+    if from.is_empty() || to.is_empty() {
+        return None;
+    }
+    Some((from.to_string(), to.to_string()))
 }
 
 #[cfg(test)]
@@ -77,7 +76,10 @@ mod tests {
     #[test]
     fn multiline_body() {
         let g = parse("Foo\nFirst line\nSecond line");
-        assert_eq!(g.nodes.get("Foo"), Some(&"First line\nSecond line".to_string()));
+        assert_eq!(
+            g.nodes.get("Foo"),
+            Some(&"First line\nSecond line".to_string())
+        );
     }
 
     #[test]
