@@ -133,10 +133,10 @@ pub fn parse(input: &str) -> ParsedGraph {
         .fold(ParsedGraph::default(), |mut graph, para| {
             if let Some(edge) = Edge::try_from_line(para.lines().next().unwrap_or("")) {
                 graph.edges.push(edge);
-            } else {
-                let node = Node::from_paragraph(para);
-                graph.nodes.insert(node.name, node.body);
+                return graph;
             }
+            let node = Node::from_paragraph(para);
+            graph.nodes.insert(node.name, node.body);
             graph
         })
 }

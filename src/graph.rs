@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use crate::parse::{Edge, NodeName, ParsedGraph};
+use crate::parse::{Edge, NodeBody, NodeName, ParsedGraph};
 use crate::wrap::word_wrap;
 
 // ── Canvas ────────────────────────────────────────────────────────────────────
@@ -12,11 +12,11 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Self {
+        let row = vec![' '; width];
         Self {
-            grid: if width == 0 || height == 0 {
-                vec![]
-            } else {
-                vec![vec![' '; width]; height]
+            grid: match width > 0 && height > 0 {
+                true => vec![row; height],
+                false => Vec::new(),
             },
         }
     }
@@ -36,11 +36,7 @@ impl Canvas {
     }
 
     fn get(&self, y: usize, x: usize) -> char {
-        if y < self.grid.len() && x < self.grid[0].len() {
-            self.grid[y][x]
-        } else {
-            ' '
-        }
+        self.grid.get(y).and_then(|row| row.get(x)).copied().unwrap_or(' ')
     }
 
     pub fn draw_box(&mut self, y: usize, x: usize, node: &LayoutNode) {
@@ -145,8 +141,7 @@ impl Canvas {
 
 #[derive(Debug)]
 pub struct LayoutNode {
-    pub name: String,
-    pub body: String,
+    pub name: NodeName,
     pub row: usize,
     pub col: usize,
     pub width: usize,
@@ -158,6 +153,13 @@ pub struct LayoutNode {
 pub struct GraphLayout {
     pub nodes: Vec<LayoutNode>,
     pub edges: Vec<Edge>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NodeDimensions {
+    pub width: usize,
+    pub height: usize,
+    pub wrapped_lines: Vec<String>,
 }
 
 // ── Layout computation ───────────────────────────────────────────────────────
@@ -225,10 +227,9 @@ fn topo_sort(parsed: &ParsedGraph) -> Result<Vec<NodeName>, String> {
     );
 
     if queue.is_empty() && order.len() == parsed.nodes.len() {
-        Ok(order)
-    } else {
-        Err("cycle detected in graph".to_string())
+        return Ok(order);
     }
+    Err("cycle detected in graph".to_string())
 }
 
 fn compute_depths(parsed: &ParsedGraph, topo_order: &[NodeName]) -> HashMap<NodeName, usize> {
@@ -268,18 +269,17 @@ fn assign_positions(
             group.iter().fold(
                 (0usize, Vec::new()),
                 |(col_offset, mut acc), name| {
-                    let info = node_info.get(name).unwrap();
+                    let dims = node_info.get(name).unwrap();
                     let node = LayoutNode {
-                        name: name.to_string(),
-                        body: info.body.clone(),
+                        name: name.clone(),
                         row,
                         col: col_offset,
-                        width: info.width,
-                        height: info.height,
-                        wrapped_lines: info.wrapped_lines.clone(),
+                        width: dims.width,
+                        height: dims.height,
+                        wrapped_lines: dims.wrapped_lines.clone(),
                     };
                     acc.push(node);
-                    (col_offset + info.width + 2, acc)
+                    (col_offset + dims.width + 2, acc)
                 },
             )
             .1
@@ -292,34 +292,33 @@ fn assign_positions(
     }
 }
 
-fn compute_node_dimensions(parsed: &ParsedGraph) -> BTreeMap<NodeName, LayoutNode> {
+fn wrap_node_body(name: &NodeName, body: &NodeBody, name_len: usize) -> Vec<String> {
+    if body.is_empty() {
+        return vec![name.to_string()];
+    }
+    let body_chars = body.chars().count();
+    let est_width = name_len.max(body_chars / 3).clamp(10, 40);
+    word_wrap(body, est_width)
+}
+
+fn compute_node_dimensions(parsed: &ParsedGraph) -> BTreeMap<NodeName, NodeDimensions> {
     parsed
         .nodes
         .iter()
         .map(|(name, body)| {
             let name_len = name.as_ref().chars().count();
-            let body_lines = body.is_empty()
-                .then_some(vec![name.to_string()])
-                .unwrap_or_else(|| {
-                    let body_chars = body.chars().count();
-                    let est_width = name_len.max(body_chars / 3).clamp(10, 40);
-                    word_wrap(body, est_width)
-                });
+            let wrapped_lines = wrap_node_body(name, body, name_len);
 
-            let max_line_len = body_lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+            let max_line_len = wrapped_lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
             let width = name_len.max(max_line_len) + 2;
-            let height = body_lines.len() + 3;
+            let height = wrapped_lines.len() + 3;
 
             (
                 name.clone(),
-                LayoutNode {
-                    name: name.to_string(),
-                    body: body.to_string(),
-                    row: 0,
-                    col: 0,
+                NodeDimensions {
                     width,
                     height,
-                    wrapped_lines: body_lines,
+                    wrapped_lines,
                 },
             )
         })
@@ -378,22 +377,18 @@ fn render_canvas(layout: &GraphLayout) -> Canvas {
         canvas.draw_box(start_y, start_x, node);
     });
 
-    let incoming_count: HashMap<String, usize> = layout.edges.iter().fold(
+    let incoming_count: HashMap<NodeName, usize> = layout.edges.iter().fold(
         HashMap::new(),
         |mut counts, edge| {
-            *counts.entry(edge.to.to_string()).or_default() += 1;
+            *counts.entry(edge.to.clone()).or_insert(0) += 1;
             counts
         },
     );
 
-    let mut idx_map: HashMap<String, usize> = HashMap::new();
+    let mut idx_map: HashMap<NodeName, usize> = HashMap::new();
     for edge in &layout.edges {
-        let (Some(from), Some(to)) = (
-            layout.nodes.iter().find(|n| n.name == edge.from.to_string()),
-            layout.nodes.iter().find(|n| n.name == edge.to.to_string()),
-        ) else {
-            continue;
-        };
+        let Some(from) = layout.nodes.iter().find(|n| n.name == edge.from) else { continue };
+        let Some(to) = layout.nodes.iter().find(|n| n.name == edge.to) else { continue };
 
         let from_y = get_offset(from.row) + row_max_heights.get(&from.row).copied().unwrap_or(0);
         let to_y = get_offset(to.row).saturating_sub(1).max(from_y + 1);
@@ -401,16 +396,17 @@ fn render_canvas(layout: &GraphLayout) -> Canvas {
         let from_cx = from.col + from.width / 2;
         let to_cx = to.col + to.width / 2;
 
-        let idx = *idx_map.entry(edge.to.to_string()).or_insert(0);
-        let count = incoming_count.get(&edge.to.to_string()).copied().unwrap_or(1);
-        let spread_x = if count == 1 {
-            to_cx
-        } else {
-            let spread = (to.width - 2).max(count) as f64;
-            let step = spread / (count as f64 + 1.0);
-            (to.col as f64 + 1.0 + step * (idx as f64 + 1.0)) as usize
+        let idx = *idx_map.entry(edge.to.clone()).or_insert(0);
+        let count = incoming_count.get(&edge.to).copied().unwrap_or(1);
+        let spread_x = match count > 1 {
+            true => {
+                let spread = (to.width - 2).max(count) as f64;
+                let step = spread / (count as f64 + 1.0);
+                (to.col as f64 + 1.0 + step * (idx as f64 + 1.0)) as usize
+            }
+            false => to_cx,
         };
-        idx_map.insert(edge.to.to_string(), idx + 1);
+        idx_map.insert(edge.to.clone(), idx + 1);
 
         canvas.draw_edge(from_y, from_cx, to_y, to_cx, spread_x);
     }
