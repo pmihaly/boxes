@@ -7,44 +7,33 @@ pub struct ParsedGraph {
 }
 
 pub fn parse(input: &str) -> ParsedGraph {
-    let mut graph = ParsedGraph::default();
-
-    let paragraphs: Vec<&str> = input
+    input
         .split("\n\n")
         .map(|p| p.trim())
         .filter(|p| !p.is_empty())
-        .collect();
-
-    for para in paragraphs {
-        let lines: Vec<&str> = para.lines().collect();
-        if let Some((from, to)) = lines.first().and_then(|l| parse_edge(l)) {
-            graph.edges.push((from, to));
-            continue;
-        }
-        let name = lines
-            .first()
-            .map(|l| l.trim().to_string())
-            .unwrap_or_default();
-        let body: String = lines[1..].join("\n").trim().to_string();
-        graph.nodes.insert(name, body);
-    }
-
-    graph
+        .fold(ParsedGraph::default(), |mut graph, para| {
+            let lines: Vec<&str> = para.lines().collect();
+            if let Some((from, to)) = lines.first().and_then(|l| parse_edge(l)) {
+                graph.edges.push((from, to));
+            } else {
+                let name = lines.first().map(|l| l.trim().to_string()).unwrap_or_default();
+                let body = lines[1..].join("\n").trim().to_string();
+                graph.nodes.insert(name, body);
+            }
+            graph
+        })
 }
 
 fn parse_edge(line: &str) -> Option<(String, String)> {
-    let line = line.trim();
-    if !line.contains("->") {
-        return None;
-    }
-    let parts: Vec<&str> = line.splitn(2, "->").collect();
-    let [from, to] = <[&str; 2]>::try_from(parts.as_slice()).ok()?;
-    let from = from.trim();
-    let to = to.trim();
-    if from.is_empty() || to.is_empty() {
-        return None;
-    }
-    Some((from.to_string(), to.to_string()))
+    let trimmed = line.trim();
+    trimmed
+        .contains("->")
+        .then_some(trimmed)
+        .map(|s| s.splitn(2, "->").collect::<Vec<_>>())
+        .filter(|parts| parts.len() == 2)
+        .map(|parts| (parts[0].trim(), parts[1].trim()))
+        .filter(|(from, to)| !from.is_empty() && !to.is_empty())
+        .map(|(from, to)| (from.to_string(), to.to_string()))
 }
 
 #[cfg(test)]

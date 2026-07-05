@@ -28,79 +28,85 @@ pub fn compute_layout(parsed: &ParsedGraph) -> Result<GraphLayout, String> {
 }
 
 fn topo_sort(parsed: &ParsedGraph) -> Result<Vec<String>, String> {
-    let mut in_degree: HashMap<String, usize> = HashMap::new();
-    let mut adj: HashMap<String, Vec<String>> = HashMap::new();
+    let adj: HashMap<String, Vec<String>> = parsed.edges.iter().fold(
+        parsed
+            .nodes
+            .keys()
+            .cloned()
+            .map(|k| (k, Vec::new()))
+            .collect(),
+        |mut adj, (from, to)| {
+            if !parsed.nodes.contains_key(from) {
+                tracing::warn!("edge references unknown node: {}", from);
+            }
+            if !parsed.nodes.contains_key(to) {
+                tracing::warn!("edge references unknown node: {}", to);
+            }
+            adj.entry(from.clone()).or_default().push(to.clone());
+            adj
+        },
+    );
 
-    for name in parsed.nodes.keys() {
-        in_degree.entry(name.clone()).or_default();
-        adj.entry(name.clone()).or_default();
-    }
+    let in_degree: HashMap<String, usize> = parsed.edges.iter().fold(
+        parsed.nodes.keys().cloned().map(|k| (k, 0usize)).collect(),
+        |mut deg, (_from, to)| {
+            *deg.entry(to.clone()).or_default() += 1;
+            deg
+        },
+    );
 
-    for (from, to) in &parsed.edges {
-        if !parsed.nodes.contains_key(from) {
-            tracing::warn!("edge references unknown node: {}", from);
-        }
-        if !parsed.nodes.contains_key(to) {
-            tracing::warn!("edge references unknown node: {}", to);
-        }
-        *in_degree.entry(to.clone()).or_default() += 1;
-        adj.entry(from.clone()).or_default().push(to.clone());
-    }
+    let (order, queue, _deg_deltas) = (0..parsed.nodes.len()).fold(
+        (
+            Vec::new(),
+            in_degree
+                .iter()
+                .filter(|(_, d)| **d == 0)
+                .map(|(n, _)| n.clone())
+                .collect::<VecDeque<String>>(),
+            HashMap::new(),
+        ),
+        |(mut order, mut queue, mut deg_deltas), _| {
+            let Some(node) = queue.pop_front() else {
+                return (order, queue, deg_deltas);
+            };
+            order.push(node.clone());
+            let newly_ready = adj
+                .get(&node)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|neighbor| {
+                    let delta = deg_deltas.entry(neighbor.clone()).or_insert(0);
+                    *delta += 1;
+                    let original = in_degree.get(&neighbor).copied().unwrap_or(0);
+                    (*delta == original).then_some(neighbor)
+                })
+                .collect::<Vec<_>>();
+            queue.extend(newly_ready);
+            (order, queue, deg_deltas)
+        },
+    );
 
-    let mut queue: VecDeque<String> = VecDeque::new();
-    for (name, &deg) in &in_degree {
-        if deg == 0 {
-            queue.push_back(name.clone());
-        }
-    }
-
-    let mut order = Vec::new();
-    while let Some(node) = queue.pop_front() {
-        order.push(node.clone());
-        process_neighbors(&node, &adj, &mut in_degree, &mut queue);
-    }
-
-    if order.len() != parsed.nodes.len() {
-        return Err("cycle detected in graph".to_string());
-    }
-    Ok(order)
-}
-
-fn process_neighbors(
-    node: &str,
-    adj: &HashMap<String, Vec<String>>,
-    in_degree: &mut HashMap<String, usize>,
-    queue: &mut VecDeque<String>,
-) {
-    let mut neighbors = adj.get(node).cloned().unwrap_or_default();
-    neighbors.sort();
-    for neighbor in neighbors {
-        let deg = in_degree.get_mut(&neighbor).unwrap();
-        *deg -= 1;
-        if *deg != 0 {
-            continue;
-        }
-        queue.push_back(neighbor);
+    if queue.is_empty() && order.len() == parsed.nodes.len() {
+        Ok(order)
+    } else {
+        Err("cycle detected in graph".to_string())
     }
 }
 
 fn compute_depths(parsed: &ParsedGraph, topo_order: &[String]) -> HashMap<String, usize> {
-    let mut depths: HashMap<String, usize> = HashMap::new();
-
-    for name in topo_order {
-        let mut max_parent_depth = 0;
-        for (from, to) in &parsed.edges {
-            if to != name {
-                continue;
-            }
-            if let Some(&d) = depths.get(from) {
-                max_parent_depth = max_parent_depth.max(d + 1);
-            }
-        }
+    topo_order.iter().fold(HashMap::new(), |mut depths, name| {
+        let max_parent_depth = parsed
+            .edges
+            .iter()
+            .filter(|(_, to)| to == name)
+            .filter_map(|(from, _)| depths.get(from).copied())
+            .map(|d| d + 1)
+            .max()
+            .unwrap_or(0);
         depths.insert(name.clone(), max_parent_depth);
-    }
-
-    depths
+        depths
+    })
 }
 
 fn assign_positions(
@@ -108,33 +114,40 @@ fn assign_positions(
     topo_order: &[String],
     depths: &HashMap<String, usize>,
 ) -> GraphLayout {
-    let mut row_groups: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-    for name in topo_order {
-        let row = depths.get(name).copied().unwrap_or(0);
-        row_groups.entry(row).or_default().push(name.to_string());
-    }
+    let row_groups: BTreeMap<usize, Vec<String>> = topo_order.iter().fold(
+        BTreeMap::new(),
+        |mut groups, name| {
+            let row = depths.get(name).copied().unwrap_or(0);
+            groups.entry(row).or_default().push(name.to_string());
+            groups
+        },
+    );
 
-    let node_info: BTreeMap<String, LayoutNode> = compute_node_dimensions(parsed);
+    let node_info = compute_node_dimensions(parsed);
 
-    let mut nodes = Vec::new();
-
-    for (&row, group) in &row_groups {
-        let mut col_offset = 0;
-        for name in group {
-            let info = node_info.get(name).unwrap();
-            let node = LayoutNode {
-                name: name.clone(),
-                body: info.body.clone(),
-                row,
-                col: col_offset,
-                width: info.width,
-                height: info.height,
-                wrapped_lines: info.wrapped_lines.clone(),
-            };
-            col_offset += info.width + 2;
-            nodes.push(node);
-        }
-    }
+    let nodes = row_groups
+        .into_iter()
+        .flat_map(|(row, group)| {
+            group.iter().fold(
+                (0usize, Vec::new()),
+                |(col_offset, mut acc), name| {
+                    let info = node_info.get(name).unwrap();
+                    let node = LayoutNode {
+                        name: name.clone(),
+                        body: info.body.clone(),
+                        row,
+                        col: col_offset,
+                        width: info.width,
+                        height: info.height,
+                        wrapped_lines: info.wrapped_lines.clone(),
+                    };
+                    acc.push(node);
+                    (col_offset + info.width + 2, acc)
+                },
+            )
+            .1
+        })
+        .collect();
 
     GraphLayout {
         nodes,
@@ -143,42 +156,37 @@ fn assign_positions(
 }
 
 fn compute_node_dimensions(parsed: &ParsedGraph) -> BTreeMap<String, LayoutNode> {
-    let mut info = BTreeMap::new();
+    parsed
+        .nodes
+        .iter()
+        .map(|(name, body)| {
+            let name_len = name.chars().count();
+            let body_lines = body.is_empty()
+                .then_some(vec![name.clone()])
+                .unwrap_or_else(|| {
+                    let body_chars = body.chars().count();
+                    let est_width = name_len.max(body_chars / 3).clamp(10, 40);
+                    word_wrap(body, est_width)
+                });
 
-    for (name, body) in &parsed.nodes {
-        let name_len = name.chars().count();
-        let body_lines: Vec<String> = if body.is_empty() {
-            vec![name.to_string()]
-        } else {
-            let body_chars = body.chars().count();
-            let est_width = (name_len.max(body_chars / 3)).clamp(10, 40);
-            word_wrap(body, est_width)
-        };
+            let max_line_len = body_lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+            let width = name_len.max(max_line_len) + 2;
+            let height = body_lines.len() + 3;
 
-        let max_line_len = body_lines
-            .iter()
-            .map(|l| l.chars().count())
-            .max()
-            .unwrap_or(0);
-        let content_width = name_len.max(max_line_len);
-        let width = content_width + 2;
-        let height = body_lines.len() + 3;
-
-        info.insert(
-            name.clone(),
-            LayoutNode {
-                name: name.clone(),
-                body: body.clone(),
-                row: 0,
-                col: 0,
-                width,
-                height,
-                wrapped_lines: body_lines,
-            },
-        );
-    }
-
-    info
+            (
+                name.clone(),
+                LayoutNode {
+                    name: name.clone(),
+                    body: body.clone(),
+                    row: 0,
+                    col: 0,
+                    width,
+                    height,
+                    wrapped_lines: body_lines,
+                },
+            )
+        })
+        .collect()
 }
 
 pub fn render(layout: &GraphLayout) -> String {
@@ -191,23 +199,30 @@ pub fn render(layout: &GraphLayout) -> String {
 }
 
 fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
-    let mut row_groups: BTreeMap<usize, Vec<&LayoutNode>> = BTreeMap::new();
-    for node in &layout.nodes {
-        row_groups.entry(node.row).or_default().push(node);
-    }
+    let row_groups: BTreeMap<usize, Vec<&LayoutNode>> = layout.nodes.iter().fold(
+        BTreeMap::new(),
+        |mut groups, node| {
+            groups.entry(node.row).or_default().push(node);
+            groups
+        },
+    );
 
-    let mut row_max_widths: HashMap<usize, usize> = HashMap::new();
-    let mut row_max_heights: HashMap<usize, usize> = HashMap::new();
-    for (&_row, group) in &row_groups {
-        let row = group[0].row;
-        let max_w = group.iter().map(|n| n.col + n.width).max().unwrap_or(0);
-        let max_h = group.iter().map(|n| n.height).max().unwrap_or(0);
-        row_max_widths.insert(row, max_w);
-        row_max_heights.insert(row, max_h);
-    }
+    let (row_max_widths, row_max_heights): (HashMap<usize, usize>, HashMap<usize, usize>) = row_groups
+        .iter()
+        .map(|(&row, group)| {
+            let max_w = group.iter().map(|n| n.col + n.width).max().unwrap_or(0);
+            let max_h = group.iter().map(|n| n.height).max().unwrap_or(0);
+            ((row, max_w), (row, max_h))
+        })
+        .unzip();
 
-    let min_row = layout.nodes.iter().map(|n| n.row).min().unwrap();
-    let max_row = layout.nodes.iter().map(|n| n.row).max().unwrap();
+    let (min_row, max_row) = match (
+        layout.nodes.iter().map(|n| n.row).min(),
+        layout.nodes.iter().map(|n| n.row).max(),
+    ) {
+        (Some(min), Some(max)) => (min, max),
+        _ => return vec![],
+    };
 
     let max_width = row_max_widths.values().copied().max().unwrap_or(0);
 
@@ -216,56 +231,54 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
     let canvas_height: usize = (min_row..=max_row).map(&stride).sum::<usize>().max(1);
     let mut canvas = vec![vec![' '; max_width]; canvas_height];
 
-    let mut row_offset_cache = HashMap::new();
-    let mut get_offset = |row: usize| -> usize {
-        if let Some(&off) = row_offset_cache.get(&row) {
-            return off;
-        }
-        let off = (min_row..row).map(&stride).sum::<usize>();
-        row_offset_cache.insert(row, off);
-        off
-    };
+    let get_offset = |row: usize| (min_row..row).map(&stride).sum::<usize>();
 
-    for node in &layout.nodes {
+    layout.nodes.iter().for_each(|node| {
         let start_y = get_offset(node.row);
         let start_x = node.col;
-
         draw_box(&mut canvas, start_y, start_x, node);
-    }
+    });
 
-    let mut incoming_count: HashMap<String, usize> = HashMap::new();
-    for (_from_name, to_name) in &layout.edges {
-        *incoming_count.entry(to_name.clone()).or_default() += 1;
-    }
+    let incoming_count: HashMap<String, usize> = layout.edges.iter().fold(
+        HashMap::new(),
+        |mut counts, (_from, to)| {
+            *counts.entry(to.clone()).or_default() += 1;
+            counts
+        },
+    );
 
-    let mut incoming_idx: HashMap<String, usize> = HashMap::new();
-    for (from_name, to_name) in &layout.edges {
-        let (Some(from), Some(to)) = (
-            layout.nodes.iter().find(|n| n.name == *from_name),
-            layout.nodes.iter().find(|n| n.name == *to_name),
-        ) else {
-            continue;
-        };
+    let (_idx_map, canvas) = layout.edges.iter().fold(
+        (HashMap::new(), canvas),
+        |(mut idx_map, mut canvas), (from_name, to_name)| {
+            let (Some(from), Some(to)) = (
+                layout.nodes.iter().find(|n| n.name == *from_name),
+                layout.nodes.iter().find(|n| n.name == *to_name),
+            ) else {
+                return (idx_map, canvas);
+            };
 
-        let from_y = get_offset(from.row) + row_max_heights.get(&from.row).copied().unwrap_or(0);
-        let to_y = get_offset(to.row).saturating_sub(1).max(from_y + 1);
+            let from_y =
+                get_offset(from.row) + row_max_heights.get(&from.row).copied().unwrap_or(0);
+            let to_y = get_offset(to.row).saturating_sub(1).max(from_y + 1);
 
-        let from_cx = from.col + from.width / 2;
-        let to_cx = to.col + to.width / 2;
+            let from_cx = from.col + from.width / 2;
+            let to_cx = to.col + to.width / 2;
 
-        let idx = *incoming_idx.entry(to_name.clone()).or_insert(0);
-        let count = incoming_count.get(to_name).copied().unwrap_or(1);
-        let spread_x = if count == 1 {
-            to_cx
-        } else {
-            let spread = (to.width - 2).max(count) as f64;
-            let step = spread / (count as f64 + 1.0);
-            (to.col as f64 + 1.0 + step * (idx as f64 + 1.0)) as usize
-        };
-        incoming_idx.insert(to_name.clone(), idx + 1);
+            let idx = *idx_map.entry(to_name.clone()).or_insert(0);
+            let count = incoming_count.get(to_name).copied().unwrap_or(1);
+            let spread_x = if count == 1 {
+                to_cx
+            } else {
+                let spread = (to.width - 2).max(count) as f64;
+                let step = spread / (count as f64 + 1.0);
+                (to.col as f64 + 1.0 + step * (idx as f64 + 1.0)) as usize
+            };
+            idx_map.insert(to_name.clone(), idx + 1);
 
-        draw_edge(&mut canvas, from_y, from_cx, to_y, to_cx, spread_x);
-    }
+            draw_edge(&mut canvas, from_y, from_cx, to_y, to_cx, spread_x);
+            (idx_map, canvas)
+        },
+    );
 
     canvas
 }
@@ -379,19 +392,16 @@ fn draw_edge(
 }
 
 fn render_to_string(canvas: &[Vec<char>]) -> String {
-    let mut lines: Vec<String> = canvas.iter().map(|row| row.iter().collect()).collect();
+    let lines: Vec<String> = canvas.iter().map(|row| row.iter().collect()).collect();
 
-    while lines.last().is_some_and(|l| l.chars().all(|c| c == ' ')) {
-        lines.pop();
-    }
-
-    for line in &mut lines {
-        while line.ends_with(' ') {
-            line.pop();
+    let trimmed = lines.into_iter().rfold(Vec::new(), |mut acc, line| {
+        if !acc.is_empty() || !line.chars().all(|c| c == ' ') {
+            acc.push(line.trim_end().to_string());
         }
-    }
+        acc
+    });
 
-    lines.join("\n")
+    trimmed.into_iter().rev().collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]

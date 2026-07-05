@@ -1,67 +1,5 @@
 use tracing::warn;
 
-fn split_long_word(
-    out: &mut String,
-    word: &str,
-    max_width: usize,
-    need_newline: bool,
-    line_len: &mut usize,
-    first_on_line: &mut bool,
-) {
-    if need_newline {
-        out.push('\n');
-        *line_len = 0;
-        *first_on_line = true;
-    }
-
-    let mut chunk = word;
-    while !chunk.is_empty() {
-        let take = chunk
-            .char_indices()
-            .find(|&(i, _)| i >= max_width)
-            .map(|ic| ic.0)
-            .unwrap_or(chunk.len());
-        if !*first_on_line {
-            out.push('\n');
-        }
-        out.push_str(&chunk[..take]);
-        *line_len = take;
-        *first_on_line = false;
-        chunk = &chunk[take..];
-    }
-}
-
-fn fit_word(
-    out: &mut String,
-    word: &str,
-    max_width: usize,
-    line_len: usize,
-    line_len_mut: &mut usize,
-    first_on_line: &mut bool,
-) {
-    let needed = if *first_on_line {
-        word.len()
-    } else {
-        word.len() + 1
-    };
-    if line_len + needed > max_width {
-        out.push('\n');
-        out.push_str(word);
-        *line_len_mut = word.len();
-        *first_on_line = false;
-        return;
-    }
-    if *first_on_line {
-        out.push_str(word);
-        *line_len_mut = word.len();
-        *first_on_line = false;
-        return;
-    }
-    out.push(' ');
-    out.push_str(word);
-    *line_len_mut += word.len() + 1;
-}
-
 pub fn word_wrap(input_text: &str, max_width: usize) -> Vec<String> {
     if input_text.is_empty() {
         return Vec::new();
@@ -71,35 +9,54 @@ pub fn word_wrap(input_text: &str, max_width: usize) -> Vec<String> {
         return vec![input_text.to_string()];
     }
 
-    let mut out = String::with_capacity(input_text.len() + input_text.len() / max_width);
-    let mut line_len = 0;
-    let mut first_on_line = true;
+    let (out, _, _) = input_text
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .fold(
+            (
+                String::with_capacity(input_text.len() + input_text.len() / max_width),
+                0usize,
+                true,
+            ),
+            |(mut out, line_len, first_on_line), word| {
+                if word.len() > max_width {
+                    if line_len > 0 {
+                        out.push('\n');
+                    }
+                    let mut chunk = word;
+                    let mut is_first = true;
+                    let mut last_take = 0;
+                    while !chunk.is_empty() {
+                        last_take = chunk
+                            .char_indices()
+                            .find(|&(i, _)| i >= max_width)
+                            .map(|ic| ic.0)
+                            .unwrap_or(chunk.len());
+                        if !is_first {
+                            out.push('\n');
+                        }
+                        out.push_str(&chunk[..last_take]);
+                        chunk = &chunk[last_take..];
+                        is_first = false;
+                    }
+                    return (out, last_take, false);
+                }
 
-    for word in input_text.split(' ') {
-        if word.is_empty() {
-            continue;
-        }
-        if word.len() > max_width {
-            split_long_word(
-                &mut out,
-                word,
-                max_width,
-                line_len > 0,
-                &mut line_len,
-                &mut first_on_line,
-            );
-            continue;
-        }
-
-        fit_word(
-            &mut out,
-            word,
-            max_width,
-            line_len,
-            &mut line_len,
-            &mut first_on_line,
+                let needed = if first_on_line { word.len() } else { word.len() + 1 };
+                if line_len + needed > max_width {
+                    out.push('\n');
+                    out.push_str(word);
+                    return (out, word.len(), false);
+                }
+                if first_on_line {
+                    out.push_str(word);
+                    return (out, word.len(), false);
+                }
+                out.push(' ');
+                out.push_str(word);
+                (out, line_len + word.len() + 1, false)
+            },
         );
-    }
 
     out.lines().map(String::from).collect()
 }
