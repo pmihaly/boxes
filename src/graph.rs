@@ -348,8 +348,6 @@ pub struct LayoutNode {
     pub width: usize,
     pub height: usize,
     pub wrapped_lines: Vec<String>,
-    pub is_lifeline: bool,
-    pub lane_index: usize,
 }
 
 #[derive(Debug)]
@@ -389,7 +387,7 @@ pub fn compute_layout(
 
     let mode = strategy.mode();
     let mut nodes = Vec::new();
-    for (idx, pos) in positioned.into_iter().enumerate() {
+    for pos in positioned {
         let (width, height, wrapped_lines) =
             dimensions.get(&pos.name).cloned().unwrap_or_else(|| {
                 let name_len = pos.name.as_ref().chars().count();
@@ -402,12 +400,6 @@ pub fn compute_layout(
             width,
             height,
             wrapped_lines,
-            is_lifeline: matches!(mode, LayoutMode::Sequence),
-            lane_index: if matches!(mode, LayoutMode::Sequence) {
-                idx
-            } else {
-                0
-            },
         });
     }
 
