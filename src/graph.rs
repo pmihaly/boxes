@@ -1,9 +1,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use crate::parse::{Edge, NodeBody, NodeName, ParsedGraph};
+use crate::parse::{Edge, NodeName, ParsedGraph};
 use crate::wrap::word_wrap;
-
-// ── Canvas ────────────────────────────────────────────────────────────────────
 
 #[derive(Debug)]
 pub struct Canvas {
@@ -42,38 +40,32 @@ impl Canvas {
     pub fn draw_box(&mut self, y: usize, x: usize, node: &LayoutNode) {
         let (w, h) = (node.width, node.height);
 
-        // Reserve borders
         for i in 0..w {
             self.set(y, x + i, ' ');
             self.set(y + h - 1, x + i, ' ');
         }
 
-        // Corners
         self.set(y, x, '\u{250C}');
         self.set(y, x + w - 1, '\u{2510}');
         self.set(y + h - 1, x, '\u{2514}');
         self.set(y + h - 1, x + w - 1, '\u{2518}');
 
-        // Horizontal borders
         for i in 1..w - 1 {
             self.set(y, x + i, '\u{2500}');
             self.set(y + h - 1, x + i, '\u{2500}');
         }
 
-        // Vertical borders
         for row in 1..h - 1 {
             self.set(y + row, x, '\u{2502}');
             self.set(y + row, x + w - 1, '\u{2502}');
         }
 
-        // Name
         let name_chars: Vec<char> = node.name.chars().collect();
         let name_start = x + 1 + (w - 2 - name_chars.len()) / 2;
         for (i, &ch) in name_chars.iter().enumerate() {
             self.set(y + 1, name_start + i, ch);
         }
 
-        // Body lines
         for (i, line) in node.wrapped_lines.iter().enumerate() {
             let line_y = y + 2 + i;
             if line_y >= self.rows() {
@@ -95,14 +87,12 @@ impl Canvas {
 
         let mid_y = from_y + 1;
 
-        // Vertical segment from source
         for yy in from_y..=mid_y {
             if yy < canvas_h && from_x < canvas_w {
                 self.set(yy, from_x, '\u{2502}');
             }
         }
 
-        // Horizontal bridge
         let h_start = from_x.min(spread_x);
         let h_end = from_x.max(spread_x);
         for xx in h_start..=h_end {
@@ -111,7 +101,6 @@ impl Canvas {
             }
         }
 
-        // Vertical segment to target
         for yy in (mid_y + 1)..=to_y {
             if self.get(yy, to_cx) != ' ' {
                 break;
@@ -119,7 +108,6 @@ impl Canvas {
             self.set(yy, to_cx, '\u{2502}');
         }
 
-        // Arrow head
         self.set(to_y, to_cx, '\u{25BC}');
     }
 
@@ -136,8 +124,6 @@ impl Canvas {
         trimmed.into_iter().rev().collect::<Vec<_>>().join("\n")
     }
 }
-
-// ── Layout types ─────────────────────────────────────────────────────────────
 
 #[derive(Debug)]
 pub struct LayoutNode {
@@ -162,13 +148,86 @@ pub struct NodeDimensions {
     pub wrapped_lines: Vec<String>,
 }
 
-// ── Layout computation ───────────────────────────────────────────────────────
-
 pub fn compute_layout(parsed: &ParsedGraph) -> Result<GraphLayout, String> {
     let topo_order = topo_sort(parsed)?;
-    let depths = compute_depths(parsed, &topo_order);
-    let layout = assign_positions(parsed, &topo_order, &depths);
-    Ok(layout)
+
+    let depths = topo_order.iter().fold(HashMap::new(), |mut depths, name| {
+        let max_parent_depth = parsed
+            .edges
+            .iter()
+            .filter(|edge| edge.to == *name)
+            .filter_map(|edge| depths.get(&edge.from).copied())
+            .map(|d| d + 1)
+            .max()
+            .unwrap_or(0);
+        depths.insert(name.clone(), max_parent_depth);
+        depths
+    });
+
+    let row_groups: BTreeMap<usize, Vec<NodeName>> = topo_order.iter().fold(
+        BTreeMap::new(),
+        |mut groups, name| {
+            let row = depths.get(name).copied().unwrap_or(0);
+            groups.entry(row).or_default().push(name.clone());
+            groups
+        },
+    );
+
+    let node_info = parsed
+        .nodes
+        .iter()
+        .map(|(name, body)| {
+            let name_len = name.as_ref().chars().count();
+            let wrapped_lines = if body.is_empty() {
+                vec![name.to_string()]
+            } else {
+                let body_chars = body.chars().count();
+                let est_width = name_len.max(body_chars / 3).clamp(10, 40);
+                word_wrap(body, est_width)
+            };
+
+            let max_line_len = wrapped_lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+            let width = name_len.max(max_line_len) + 2;
+            let height = wrapped_lines.len() + 3;
+
+            (
+                name.clone(),
+                NodeDimensions {
+                    width,
+                    height,
+                    wrapped_lines,
+                },
+            )
+        })
+        .collect::<BTreeMap<NodeName, NodeDimensions>>();
+
+    let nodes = row_groups
+        .into_iter()
+        .flat_map(|(row, group)| {
+            group.iter().fold(
+                (0usize, Vec::new()),
+                |(col_offset, mut acc), name| {
+                    let dims = node_info.get(name).unwrap();
+                    let node = LayoutNode {
+                        name: name.clone(),
+                        row,
+                        col: col_offset,
+                        width: dims.width,
+                        height: dims.height,
+                        wrapped_lines: dims.wrapped_lines.clone(),
+                    };
+                    acc.push(node);
+                    (col_offset + dims.width + 2, acc)
+                },
+            )
+            .1
+        })
+        .collect();
+
+    Ok(GraphLayout {
+        nodes,
+        edges: parsed.edges.clone(),
+    })
 }
 
 fn topo_sort(parsed: &ParsedGraph) -> Result<Vec<NodeName>, String> {
@@ -232,111 +291,11 @@ fn topo_sort(parsed: &ParsedGraph) -> Result<Vec<NodeName>, String> {
     Err("cycle detected in graph".to_string())
 }
 
-fn compute_depths(parsed: &ParsedGraph, topo_order: &[NodeName]) -> HashMap<NodeName, usize> {
-    topo_order.iter().fold(HashMap::new(), |mut depths, name| {
-        let max_parent_depth = parsed
-            .edges
-            .iter()
-            .filter(|edge| edge.to == *name)
-            .filter_map(|edge| depths.get(&edge.from).copied())
-            .map(|d| d + 1)
-            .max()
-            .unwrap_or(0);
-        depths.insert(name.clone(), max_parent_depth);
-        depths
-    })
-}
-
-fn assign_positions(
-    parsed: &ParsedGraph,
-    topo_order: &[NodeName],
-    depths: &HashMap<NodeName, usize>,
-) -> GraphLayout {
-    let row_groups: BTreeMap<usize, Vec<NodeName>> = topo_order.iter().fold(
-        BTreeMap::new(),
-        |mut groups, name| {
-            let row = depths.get(name).copied().unwrap_or(0);
-            groups.entry(row).or_default().push(name.clone());
-            groups
-        },
-    );
-
-    let node_info = compute_node_dimensions(parsed);
-
-    let nodes = row_groups
-        .into_iter()
-        .flat_map(|(row, group)| {
-            group.iter().fold(
-                (0usize, Vec::new()),
-                |(col_offset, mut acc), name| {
-                    let dims = node_info.get(name).unwrap();
-                    let node = LayoutNode {
-                        name: name.clone(),
-                        row,
-                        col: col_offset,
-                        width: dims.width,
-                        height: dims.height,
-                        wrapped_lines: dims.wrapped_lines.clone(),
-                    };
-                    acc.push(node);
-                    (col_offset + dims.width + 2, acc)
-                },
-            )
-            .1
-        })
-        .collect();
-
-    GraphLayout {
-        nodes,
-        edges: parsed.edges.clone(),
-    }
-}
-
-fn wrap_node_body(name: &NodeName, body: &NodeBody, name_len: usize) -> Vec<String> {
-    if body.is_empty() {
-        return vec![name.to_string()];
-    }
-    let body_chars = body.chars().count();
-    let est_width = name_len.max(body_chars / 3).clamp(10, 40);
-    word_wrap(body, est_width)
-}
-
-fn compute_node_dimensions(parsed: &ParsedGraph) -> BTreeMap<NodeName, NodeDimensions> {
-    parsed
-        .nodes
-        .iter()
-        .map(|(name, body)| {
-            let name_len = name.as_ref().chars().count();
-            let wrapped_lines = wrap_node_body(name, body, name_len);
-
-            let max_line_len = wrapped_lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-            let width = name_len.max(max_line_len) + 2;
-            let height = wrapped_lines.len() + 3;
-
-            (
-                name.clone(),
-                NodeDimensions {
-                    width,
-                    height,
-                    wrapped_lines,
-                },
-            )
-        })
-        .collect()
-}
-
-// ── Rendering ────────────────────────────────────────────────────────────────
-
 pub fn render(layout: &GraphLayout) -> String {
     if layout.nodes.is_empty() {
         return String::new();
     }
 
-    let canvas = render_canvas(layout);
-    canvas.to_render_string()
-}
-
-fn render_canvas(layout: &GraphLayout) -> Canvas {
     let row_groups: BTreeMap<usize, Vec<&LayoutNode>> = layout.nodes.iter().fold(
         BTreeMap::new(),
         |mut groups, node| {
@@ -359,7 +318,7 @@ fn render_canvas(layout: &GraphLayout) -> Canvas {
         layout.nodes.iter().map(|n| n.row).max(),
     ) {
         (Some(min), Some(max)) => (min, max),
-        _ => return Canvas::new(0, 0),
+        _ => return Canvas::new(0, 0).to_render_string(),
     };
 
     let max_width = row_max_widths.values().copied().max().unwrap_or(0);
@@ -411,7 +370,7 @@ fn render_canvas(layout: &GraphLayout) -> Canvas {
         canvas.draw_edge(from_y, from_cx, to_y, to_cx, spread_x);
     }
 
-    canvas
+    canvas.to_render_string()
 }
 
 #[cfg(test)]

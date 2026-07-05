@@ -2,8 +2,6 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Deref;
 
-// ── NodeName ──────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Ord, PartialOrd)]
 pub struct NodeName(String);
 
@@ -44,8 +42,6 @@ impl From<&str> for NodeName {
     }
 }
 
-// ── NodeBody ──────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NodeBody(String);
 
@@ -78,25 +74,6 @@ impl From<&str> for NodeBody {
     }
 }
 
-// ── Node ──────────────────────────────────────────────────────────────────────
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Node {
-    pub name: NodeName,
-    pub body: NodeBody,
-}
-
-impl Node {
-    pub fn from_paragraph(para: &str) -> Self {
-        let lines: Vec<&str> = para.lines().collect();
-        let name = lines.first().map(|l| NodeName::new(l.trim())).unwrap_or_else(|| NodeName::new(""));
-        let body = NodeBody::new(&lines[1..].join("\n"));
-        Self { name, body }
-    }
-}
-
-// ── Edge ──────────────────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edge {
     pub from: NodeName,
@@ -117,8 +94,6 @@ impl Edge {
     }
 }
 
-// ── ParsedGraph ───────────────────────────────────────────────────────────────
-
 #[derive(Debug, Default)]
 pub struct ParsedGraph {
     pub nodes: BTreeMap<NodeName, NodeBody>,
@@ -135,15 +110,17 @@ pub fn parse(input: &str) -> ParsedGraph {
                 graph.edges.push(edge);
                 return graph;
             }
-            let node = Node::from_paragraph(para);
-            graph.nodes.insert(node.name, node.body);
+            let lines: Vec<&str> = para.lines().collect();
+            let name = lines.first().map(|l| NodeName::new(l.trim())).unwrap_or_else(|| NodeName::new(""));
+            let body = NodeBody::new(&lines[1..].join("\n"));
+            graph.nodes.insert(name, body);
             graph
         })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, Node, NodeBody, NodeName, parse};
+    use super::{Edge, NodeBody, NodeName, parse};
 
     #[test]
     fn node_name_deref_and_display() {
@@ -163,9 +140,11 @@ mod tests {
 
     #[test]
     fn node_from_paragraph() {
-        let n = Node::from_paragraph("MyNode\nSome body text");
-        assert_eq!(n.name.to_string(), "MyNode");
-        assert_eq!(n.body.to_string(), "Some body text");
+        let lines: Vec<&str> = "MyNode\nSome body text".lines().collect();
+        let name = lines.first().map(|l| NodeName::new(l.trim())).unwrap_or_else(|| NodeName::new(""));
+        let body = NodeBody::new(&lines[1..].join("\n"));
+        assert_eq!(name.to_string(), "MyNode");
+        assert_eq!(body.to_string(), "Some body text");
     }
 
     #[test]

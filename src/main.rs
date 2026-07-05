@@ -13,7 +13,6 @@ use clap::Parser;
     about = "Render a text description of a graph as ASCII art"
 )]
 struct Cli {
-    /// Input file path (reads from stdin if not provided)
     input: Option<String>,
 }
 
