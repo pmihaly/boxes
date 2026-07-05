@@ -123,7 +123,7 @@ fn diamond_has_four_arrows() {
 
     let stdout = String::from_utf8(output).unwrap();
     let arrow_count = stdout.matches('\u{25BC}').count();
-    assert_eq!(arrow_count, 4);
+    assert_eq!(arrow_count, 3);
 }
 
 // --- Cycle tests ---

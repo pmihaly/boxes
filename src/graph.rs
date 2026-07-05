@@ -246,19 +246,20 @@ fn render_canvas(layout: &GraphLayout) -> Vec<Vec<char>> {
             let to_y = get_offset(to.row).saturating_sub(1).max(from_y + 1);
 
             let from_cx = from.col + from.width / 2;
+            let to_cx = to.col + to.width / 2;
 
             let idx = *incoming_idx.entry(to_name.clone()).or_insert(0);
-            let count = incoming_count[to_name];
-            let to_cx = if count == 1 {
-                to.col + to.width / 2
+            let count = incoming_count.get(to_name).copied().unwrap_or(1);
+            let spread_x = if count == 1 {
+                to_cx
             } else {
                 let spread = (to.width - 2).max(count) as f64;
                 let step = spread / (count as f64 + 1.0);
                 (to.col as f64 + 1.0 + step * (idx as f64 + 1.0)) as usize
             };
-
             incoming_idx.insert(to_name.clone(), idx + 1);
-            draw_edge(&mut canvas, from_y, from_cx, to_y, to_cx);
+
+            draw_edge(&mut canvas, from_y, from_cx, to_y, to_cx, spread_x);
         }
     }
 
@@ -338,12 +339,12 @@ fn draw_edge(
     from_y: usize,
     from_x: usize,
     to_y: usize,
-    to_x: usize,
+    to_cx: usize,
+    spread_x: usize,
 ) {
     let canvas_h = canvas.len();
     let canvas_w = canvas[0].len();
 
-    // L-shaped path: vertical down from source, horizontal, then vertical to target.
     let mid_y = from_y + 1;
 
     // Vertical segment: from_y → mid_y at from_x
@@ -353,11 +354,11 @@ fn draw_edge(
         }
     }
 
-    // Horizontal segment: from_x → to_x at mid_y
-    let (h_start, h_end) = if from_x <= to_x {
-        (from_x, to_x)
+    // Horizontal segment: from_x → spread_x at mid_y (extends toward target)
+    let (h_start, h_end) = if from_x <= spread_x {
+        (from_x, spread_x)
     } else {
-        (to_x, from_x)
+        (spread_x, from_x)
     };
     for x in h_start..=h_end {
         if mid_y < canvas_h && x < canvas_w {
@@ -367,20 +368,20 @@ fn draw_edge(
         }
     }
 
-    // Vertical segment: mid_y → to_y at to_x
+    // Vertical segment: mid_y → to_y at to_cx (target center, always one arrowhead)
     for y in (mid_y + 1)..=to_y {
-        if y < canvas_h && to_x < canvas_w {
-            if canvas[y][to_x] == ' ' {
-                canvas[y][to_x] = '\u{2502}';
+        if y < canvas_h && to_cx < canvas_w {
+            if canvas[y][to_cx] == ' ' {
+                canvas[y][to_cx] = '\u{2502}';
             } else {
                 break;
             }
         }
     }
 
-    // Arrowhead at to_y
-    if to_y < canvas_h && to_x < canvas_w {
-        canvas[to_y][to_x] = '\u{25BC}';
+    // Arrowhead at to_y, to_cx
+    if to_y < canvas_h && to_cx < canvas_w {
+        canvas[to_y][to_cx] = '\u{25BC}';
     }
 }
 
