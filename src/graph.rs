@@ -3,6 +3,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use crate::parse::{Edge, NodeName, ParsedGraph};
 use crate::wrap::word_wrap;
 
+const PAD: usize = 1;
+
 #[derive(Debug)]
 pub struct Canvas {
     grid: Vec<Vec<char>>,
@@ -53,19 +55,20 @@ impl Canvas {
         }
 
         let name_chars: Vec<char> = node.name.as_ref().chars().collect();
-        let name_start = x + 1 + (w - 2 - name_chars.len()) / 2;
+        let inner_w = w - 2;
+        let name_start = x + 1 + PAD + (inner_w - 2 * PAD - name_chars.len()) / 2;
         for (i, &ch) in name_chars.iter().enumerate() {
-            self.set(y + 1, name_start + i, ch);
+            self.set(y + 1 + PAD, name_start + i, ch);
         }
 
         for (i, line) in node.wrapped_lines.iter().enumerate() {
-            let line_y = y + 2 + i;
+            let line_y = y + 2 + PAD + i;
             if line_y >= self.rows() {
                 break;
             }
-            let limit = (x + w - 1).saturating_sub(x + 1);
+            let limit = (x + w - 1 - PAD).saturating_sub(x + 1 + PAD);
             for (j, ch) in line.chars().take(limit).enumerate() {
-                self.set(line_y, x + 1 + j, ch);
+                self.set(line_y, x + 1 + PAD + j, ch);
             }
         }
     }
@@ -195,8 +198,8 @@ pub fn compute_layout(parsed: &ParsedGraph) -> Result<GraphLayout, String> {
         };
 
         let max_line_len = wrapped_lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-        let width = name_len.max(max_line_len) + 2;
-        let height = wrapped_lines.len() + 3;
+        let width = name_len.max(max_line_len) + 2 + 2 * PAD;
+        let height = wrapped_lines.len() + 3 + 2 * PAD;
 
         dimensions.insert(name.clone(), (width, height, wrapped_lines));
     }
