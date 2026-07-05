@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::ops::Deref;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Ord, PartialOrd)]
 pub struct NodeName(String);
@@ -8,12 +7,6 @@ pub struct NodeName(String);
 impl NodeName {
     pub fn new(s: &str) -> Self {
         Self(s.trim().to_string())
-    }
-}
-
-impl PartialEq<&str> for NodeName {
-    fn eq(&self, other: &&str) -> bool {
-        self.0.as_str() == *other
     }
 }
 
@@ -26,19 +19,6 @@ impl fmt::Display for NodeName {
 impl AsRef<str> for NodeName {
     fn as_ref(&self) -> &str {
         &self.0
-    }
-}
-
-impl Deref for NodeName {
-    type Target = str;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl From<&str> for NodeName {
-    fn from(s: &str) -> Self {
-        Self::new(s)
     }
 }
 
@@ -61,16 +41,9 @@ impl fmt::Display for NodeBody {
     }
 }
 
-impl Deref for NodeBody {
-    type Target = str;
-    fn deref(&self) -> &Self::Target {
+impl AsRef<str> for NodeBody {
+    fn as_ref(&self) -> &str {
         &self.0
-    }
-}
-
-impl From<&str> for NodeBody {
-    fn from(s: &str) -> Self {
-        Self::new(s)
     }
 }
 
@@ -83,14 +56,18 @@ pub struct Edge {
 impl Edge {
     pub fn try_from_line(line: &str) -> Option<Self> {
         let trimmed = line.trim();
-        trimmed
-            .contains("->")
-            .then_some(trimmed)
-            .map(|s| s.splitn(2, "->").collect::<Vec<_>>())
-            .filter(|parts| parts.len() == 2)
-            .map(|parts| (parts[0].trim(), parts[1].trim()))
-            .filter(|(from, to)| !from.is_empty() && !to.is_empty())
-            .map(|(from, to)| Self { from: NodeName::new(from), to: NodeName::new(to) })
+        let parts = trimmed.splitn(2, "->").collect::<Vec<_>>();
+        if parts.len() != 2 {
+            return None;
+        }
+        let (from, to) = (parts[0].trim(), parts[1].trim());
+        if from.is_empty() || to.is_empty() {
+            return None;
+        }
+        Some(Self {
+            from: NodeName::new(from),
+            to: NodeName::new(to),
+        })
     }
 }
 
@@ -101,21 +78,22 @@ pub struct ParsedGraph {
 }
 
 pub fn parse(input: &str) -> ParsedGraph {
-    input
-        .split("\n\n")
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-        .fold(ParsedGraph::default(), |mut graph, para| {
-            if let Some(edge) = Edge::try_from_line(para.lines().next().unwrap_or("")) {
-                graph.edges.push(edge);
-                return graph;
-            }
-            let lines: Vec<&str> = para.lines().collect();
-            let name = lines.first().map(|l| NodeName::new(l.trim())).unwrap_or_else(|| NodeName::new(""));
-            let body = NodeBody::new(&lines[1..].join("\n"));
-            graph.nodes.insert(name, body);
-            graph
-        })
+    let mut graph = ParsedGraph::default();
+    for para in input.split("\n\n") {
+        let para = para.trim();
+        if para.is_empty() {
+            continue;
+        }
+        if let Some(edge) = Edge::try_from_line(para.lines().next().unwrap_or("")) {
+            graph.edges.push(edge);
+            continue;
+        }
+        let lines: Vec<&str> = para.lines().collect();
+        let name = lines.first().map(|l| NodeName::new(l.trim())).unwrap_or_else(|| NodeName::new(""));
+        let body = NodeBody::new(&lines[1..].join("\n"));
+        graph.nodes.insert(name, body);
+    }
+    graph
 }
 
 #[cfg(test)]

@@ -23,8 +23,8 @@ fn read_input(input: Option<String>) -> Result<String, String> {
     let mut buf = String::new();
     io::stdin()
         .read_to_string(&mut buf)
-        .map_err(|e| format!("cannot read stdin: {}", e))
-        .map(|_| buf)
+        .map_err(|e| format!("cannot read stdin: {}", e))?;
+    Ok(buf)
 }
 
 fn main() {
