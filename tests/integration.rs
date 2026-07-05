@@ -85,7 +85,11 @@ fn diamond_has_arrows() {
 
 #[test]
 fn cycle_fails() {
-    cmd().arg("tests/data/cycle.txt").assert().failure();
+    cmd()
+        .arg("tests/data/cycle.txt")
+        .assert()
+        .success()
+        .stderr(predicates::str::contains("cycle"));
 }
 
 #[test]
@@ -93,7 +97,7 @@ fn cycle_error_message_mentions_cycle() {
     cmd()
         .arg("tests/data/cycle.txt")
         .assert()
-        .failure()
+        .success()
         .stderr(predicates::str::contains("cycle"));
 }
 
@@ -176,7 +180,10 @@ fn three_edges_succeeds() {
 fn three_edges_has_skip_edge_arrows() {
     let stdout = run_file_stdout("tests/data/three_edges.txt");
     let arrow_count = stdout.matches('\u{25BC}').count();
-    assert_eq!(arrow_count, 3, "expected arrows for API Gateway->Auth Service, Auth Service->User Service, API Gateway->User Service");
+    assert_eq!(
+        arrow_count, 3,
+        "expected arrows for API Gateway->Auth Service, Auth Service->User Service, API Gateway->User Service"
+    );
 }
 
 #[test]
@@ -222,7 +229,10 @@ fn diamond_skip_middle_boxes_clean() {
 
 #[test]
 fn deep_chain_skip_succeeds() {
-    cmd().arg("tests/data/deep_chain_skip.txt").assert().success();
+    cmd()
+        .arg("tests/data/deep_chain_skip.txt")
+        .assert()
+        .success();
 }
 
 #[test]
@@ -303,4 +313,38 @@ fn complex_web_boxes_clean() {
             );
         }
     }
+}
+
+// --- Edge label tests ---
+
+#[test]
+fn labeled_edge_succeeds() {
+    cmd().arg("tests/data/labeled_edge.txt").assert().success();
+}
+
+#[test]
+fn labeled_edge_output_contains_label() {
+    let stdout = run_file_stdout("tests/data/labeled_edge.txt");
+    assert!(stdout.contains("calls"), "missing label: {stdout}");
+}
+
+#[test]
+fn labeled_edge_sequence_succeeds() {
+    cmd()
+        .args(["--sequence", "tests/data/labeled_cycle.txt"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn labeled_edge_sequence_contains_label() {
+    let output = cmd()
+        .args(["--sequence", "tests/data/labeled_cycle.txt"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let stdout = String::from_utf8(output).unwrap();
+    assert!(stdout.contains("request"), "missing label: {stdout}");
 }

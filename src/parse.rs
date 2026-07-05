@@ -47,10 +47,36 @@ impl AsRef<str> for NodeBody {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EdgeLabel(String);
+
+impl EdgeLabel {
+    pub fn new(s: &str) -> Self {
+        Self(s.trim().to_string())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl fmt::Display for EdgeLabel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl AsRef<str> for EdgeLabel {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edge {
     pub from: NodeName,
     pub to: NodeName,
+    pub label: EdgeLabel,
 }
 
 impl Edge {
@@ -60,13 +86,24 @@ impl Edge {
         if parts.len() != 2 {
             return None;
         }
-        let (from, to) = (parts[0].trim(), parts[1].trim());
-        if from.is_empty() || to.is_empty() {
+        let (from, rest) = (parts[0].trim(), parts[1].trim());
+        if from.is_empty() || rest.is_empty() {
             return None;
         }
+        let (to, label) = if let Some(colon_pos) = rest.find(':') {
+            let to_part = rest[..colon_pos].trim();
+            let label_part = rest[colon_pos + 1..].trim();
+            if to_part.is_empty() {
+                return None;
+            }
+            (to_part, EdgeLabel::new(label_part))
+        } else {
+            (rest, EdgeLabel::default())
+        };
         Some(Self {
             from: NodeName::new(from),
             to: NodeName::new(to),
+            label,
         })
     }
 }
@@ -85,13 +122,22 @@ pub fn parse(input: &str) -> ParsedGraph {
             continue;
         }
         if let Some(edge) = Edge::try_from_line(para.lines().next().unwrap_or("")) {
-            graph.nodes.entry(edge.from.clone()).or_insert_with(|| NodeBody::new(""));
-            graph.nodes.entry(edge.to.clone()).or_insert_with(|| NodeBody::new(""));
+            graph
+                .nodes
+                .entry(edge.from.clone())
+                .or_insert_with(|| NodeBody::new(""));
+            graph
+                .nodes
+                .entry(edge.to.clone())
+                .or_insert_with(|| NodeBody::new(""));
             graph.edges.push(edge);
             continue;
         }
         let lines: Vec<&str> = para.lines().collect();
-        let name = lines.first().map(|l| NodeName::new(l.trim())).unwrap_or_else(|| NodeName::new(""));
+        let name = lines
+            .first()
+            .map(|l| NodeName::new(l.trim()))
+            .unwrap_or_else(|| NodeName::new(""));
         let body = NodeBody::new(&lines[1..].join("\n"));
         graph.nodes.insert(name, body);
     }
@@ -100,7 +146,7 @@ pub fn parse(input: &str) -> ParsedGraph {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, NodeBody, NodeName, parse};
+    use super::{Edge, EdgeLabel, NodeBody, NodeName, parse};
 
     #[test]
     fn node_name_deref_and_display() {
@@ -121,7 +167,10 @@ mod tests {
     #[test]
     fn node_from_paragraph() {
         let lines: Vec<&str> = "MyNode\nSome body text".lines().collect();
-        let name = lines.first().map(|l| NodeName::new(l.trim())).unwrap_or_else(|| NodeName::new(""));
+        let name = lines
+            .first()
+            .map(|l| NodeName::new(l.trim()))
+            .unwrap_or_else(|| NodeName::new(""));
         let body = NodeBody::new(&lines[1..].join("\n"));
         assert_eq!(name.to_string(), "MyNode");
         assert_eq!(body.to_string(), "Some body text");
@@ -131,14 +180,48 @@ mod tests {
     fn edge_try_from_line() {
         assert_eq!(
             Edge::try_from_line("A -> B"),
-            Some(Edge { from: NodeName::new("A"), to: NodeName::new("B") })
+            Some(Edge {
+                from: NodeName::new("A"),
+                to: NodeName::new("B"),
+                label: EdgeLabel::default(),
+            })
         );
         assert!(Edge::try_from_line("not an edge").is_none());
         assert!(Edge::try_from_line("A ->").is_none());
         assert!(Edge::try_from_line("-> B").is_none());
         assert_eq!(
             Edge::try_from_line("  Node X   ->   Node Y  "),
-            Some(Edge { from: NodeName::new("Node X"), to: NodeName::new("Node Y") })
+            Some(Edge {
+                from: NodeName::new("Node X"),
+                to: NodeName::new("Node Y"),
+                label: EdgeLabel::default(),
+            })
+        );
+        // Labeled edges
+        assert_eq!(
+            Edge::try_from_line("A -> B: hello"),
+            Some(Edge {
+                from: NodeName::new("A"),
+                to: NodeName::new("B"),
+                label: EdgeLabel::new("hello"),
+            })
+        );
+        assert_eq!(
+            Edge::try_from_line("X -> Y:  ok  "),
+            Some(Edge {
+                from: NodeName::new("X"),
+                to: NodeName::new("Y"),
+                label: EdgeLabel::new("ok"),
+            })
+        );
+        // Colon with empty label treated as no label
+        assert_eq!(
+            Edge::try_from_line("A -> B:"),
+            Some(Edge {
+                from: NodeName::new("A"),
+                to: NodeName::new("B"),
+                label: EdgeLabel::default(),
+            })
         );
     }
 

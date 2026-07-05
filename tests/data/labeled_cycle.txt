@@ -1,0 +1,7 @@
+Client
+
+Server
+
+Client -> Server: request
+
+Server -> Client: reply

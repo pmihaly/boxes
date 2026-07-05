@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{self, Read};
 
 use clap::Parser;
+use graph::{SequenceStrategy, TopoStrategy};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -14,6 +15,8 @@ use clap::Parser;
 )]
 struct Cli {
     input: Option<String>,
+    #[arg(long)]
+    sequence: bool,
 }
 
 fn read_input(input: Option<String>) -> Result<String, String> {
@@ -45,10 +48,27 @@ fn main() {
         return;
     }
 
-    let layout = graph::compute_layout(&parsed).unwrap_or_else(|e| {
-        eprintln!("Error: {}", e);
-        std::process::exit(1);
-    });
+    let layout = if cli.sequence {
+        graph::compute_layout(&parsed, &SequenceStrategy).unwrap_or_else(|e| {
+            eprintln!("Error: {}", e);
+            std::process::exit(1);
+        })
+    } else {
+        match graph::compute_layout(&parsed, &TopoStrategy) {
+            Ok(layout) => layout,
+            Err(ref e) if e.contains("cycle") => {
+                tracing::warn!("cycle detected, falling back to sequence mode");
+                graph::compute_layout(&parsed, &SequenceStrategy).unwrap_or_else(|e| {
+                    eprintln!("Error: {}", e);
+                    std::process::exit(1);
+                })
+            }
+            Err(e) => {
+                eprintln!("Error: {}", e);
+                std::process::exit(1);
+            }
+        }
+    };
 
     let rendered = graph::render(&layout);
     println!("{}", rendered);

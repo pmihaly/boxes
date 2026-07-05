@@ -1,0 +1,7 @@
+Node A
+Body A
+
+Node B
+Body B
+
+Node A -> Node B: calls

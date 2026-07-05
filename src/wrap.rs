@@ -9,54 +9,55 @@ pub fn word_wrap(input_text: &str, max_width: usize) -> Vec<String> {
         return vec![input_text.to_string()];
     }
 
-    let (out, _, _) = input_text
-        .split(' ')
-        .filter(|w| !w.is_empty())
-        .fold(
-            (
-                String::with_capacity(input_text.len() + input_text.len() / max_width),
-                0usize,
-                true,
-            ),
-            |(mut out, line_len, first_on_line), word| {
-                if word.len() > max_width {
-                    if line_len > 0 {
+    let (out, _, _) = input_text.split(' ').filter(|w| !w.is_empty()).fold(
+        (
+            String::with_capacity(input_text.len() + input_text.len() / max_width),
+            0usize,
+            true,
+        ),
+        |(mut out, line_len, first_on_line), word| {
+            if word.len() > max_width {
+                if line_len > 0 {
+                    out.push('\n');
+                }
+                let mut chunk = word;
+                let mut is_first = true;
+                let mut last_take = 0;
+                while !chunk.is_empty() {
+                    last_take = chunk
+                        .char_indices()
+                        .find(|&(i, _)| i >= max_width)
+                        .map(|ic| ic.0)
+                        .unwrap_or(chunk.len());
+                    if !is_first {
                         out.push('\n');
                     }
-                    let mut chunk = word;
-                    let mut is_first = true;
-                    let mut last_take = 0;
-                    while !chunk.is_empty() {
-                        last_take = chunk
-                            .char_indices()
-                            .find(|&(i, _)| i >= max_width)
-                            .map(|ic| ic.0)
-                            .unwrap_or(chunk.len());
-                        if !is_first {
-                            out.push('\n');
-                        }
-                        out.push_str(&chunk[..last_take]);
-                        chunk = &chunk[last_take..];
-                        is_first = false;
-                    }
-                    return (out, last_take, false);
+                    out.push_str(&chunk[..last_take]);
+                    chunk = &chunk[last_take..];
+                    is_first = false;
                 }
+                return (out, last_take, false);
+            }
 
-                let needed = if first_on_line { word.len() } else { word.len() + 1 };
-                if line_len + needed > max_width {
-                    out.push('\n');
-                    out.push_str(word);
-                    return (out, word.len(), false);
-                }
-                if first_on_line {
-                    out.push_str(word);
-                    return (out, word.len(), false);
-                }
-                out.push(' ');
+            let needed = if first_on_line {
+                word.len()
+            } else {
+                word.len() + 1
+            };
+            if line_len + needed > max_width {
+                out.push('\n');
                 out.push_str(word);
-                (out, line_len + word.len() + 1, false)
-            },
-        );
+                return (out, word.len(), false);
+            }
+            if first_on_line {
+                out.push_str(word);
+                return (out, word.len(), false);
+            }
+            out.push(' ');
+            out.push_str(word);
+            (out, line_len + word.len() + 1, false)
+        },
+    );
 
     out.lines().map(String::from).collect()
 }
