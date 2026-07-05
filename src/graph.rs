@@ -232,12 +232,6 @@ fn topo_sort(parsed: &ParsedGraph) -> Result<Vec<NodeName>, String> {
 
     let mut adj: HashMap<NodeName, Vec<NodeName>> = HashMap::new();
     for edge in &parsed.edges {
-        if !parsed.nodes.contains_key(&edge.from) {
-            tracing::warn!("edge references unknown node: {}", edge.from);
-        }
-        if !parsed.nodes.contains_key(&edge.to) {
-            tracing::warn!("edge references unknown node: {}", edge.to);
-        }
         adj.entry(edge.from.clone()).or_default().push(edge.to.clone());
     }
 
@@ -444,10 +438,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_edge_target_fails_with_cycle() {
+    fn edge_creates_missing_node_for_layout() {
         let parsed = parse("A\n\nA -> Missing");
-        let err = compute_layout(&parsed).unwrap_err();
-        assert!(err.contains("cycle"));
+        let layout = compute_layout(&parsed).unwrap();
+        assert_eq!(layout.nodes.len(), 2);
     }
 
     #[test]

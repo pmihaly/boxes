@@ -85,6 +85,8 @@ pub fn parse(input: &str) -> ParsedGraph {
             continue;
         }
         if let Some(edge) = Edge::try_from_line(para.lines().next().unwrap_or("")) {
+            graph.nodes.entry(edge.from.clone()).or_insert_with(|| NodeBody::new(""));
+            graph.nodes.entry(edge.to.clone()).or_insert_with(|| NodeBody::new(""));
             graph.edges.push(edge);
             continue;
         }
@@ -185,9 +187,11 @@ mod tests {
     }
 
     #[test]
-    fn edge_references_unknown_nodes() {
+    fn edge_creates_missing_nodes() {
         let g = parse("A -> B");
-        assert!(g.nodes.is_empty());
+        assert_eq!(g.nodes.len(), 2);
+        assert!(g.nodes.get(&NodeName::new("A")).unwrap().is_empty());
+        assert!(g.nodes.get(&NodeName::new("B")).unwrap().is_empty());
         assert_eq!(g.edges.len(), 1);
     }
 
