@@ -77,10 +77,10 @@ fn diamond_output_contains_all_nodes() {
 }
 
 #[test]
-fn diamond_has_three_arrows() {
+fn diamond_has_arrows() {
     let stdout = run_file_stdout("tests/data/diamond.txt");
     let arrow_count = stdout.matches('\u{25BC}').count();
-    assert_eq!(arrow_count, 3);
+    assert_eq!(arrow_count, 4);
 }
 
 #[test]

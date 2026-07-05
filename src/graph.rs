@@ -23,10 +23,6 @@ impl Canvas {
         self.grid.len()
     }
 
-    pub fn cols(&self) -> usize {
-        self.grid.first().map(|r| r.len()).unwrap_or(0)
-    }
-
     fn set(&mut self, y: usize, x: usize, ch: char) {
         if y < self.grid.len() && x < self.grid[0].len() {
             self.grid[y][x] = ch;
@@ -81,33 +77,58 @@ impl Canvas {
         }
     }
 
-    pub fn draw_edge(&mut self, from_y: usize, from_x: usize, to_y: usize, to_cx: usize, spread_x: usize) {
-        let canvas_h = self.rows();
-        let canvas_w = self.cols();
-
-        let mid_y = from_y + 1;
-
-        for yy in from_y..=mid_y {
-            if yy < canvas_h && from_x < canvas_w {
-                self.set(yy, from_x, '\u{2502}');
-            }
+    pub fn draw_edge(&mut self, from_y: usize, from_cx: usize, to_y: usize, to_cx: usize) {
+        if to_y.saturating_sub(from_y) < 2 {
+            return;
         }
 
-        let h_start = from_x.min(spread_x);
-        let h_end = from_x.max(spread_x);
-        for xx in h_start..=h_end {
-            if mid_y < canvas_h && xx < canvas_w && self.get(mid_y, xx) == ' ' {
-                self.set(mid_y, xx, '\u{2500}');
+        if from_cx == to_cx || (from_cx as isize - to_cx as isize).abs() == 1 {
+            let cx = from_cx.min(to_cx);
+            for yy in from_y..to_y {
+                if self.get(yy, cx) != ' ' {
+                    break;
+                }
+                self.set(yy, cx, '\u{2502}');
             }
+            self.set(to_y, cx, '\u{25BC}');
+            return;
         }
 
-        for yy in (mid_y + 1)..=to_y {
+        let mid_y = (from_y + to_y) / 2;
+        let mid_y = mid_y.max(from_y + 1).min(to_y.saturating_sub(2));
+
+        for yy in from_y..mid_y {
+            if self.get(yy, from_cx) != ' ' {
+                break;
+            }
+            self.set(yy, from_cx, '\u{2502}');
+        }
+
+        let (h_start, h_end) = if from_cx < to_cx {
+            (from_cx + 1, to_cx)
+        } else {
+            (to_cx + 1, from_cx)
+        };
+        for xx in h_start..h_end {
+            let ch = self.get(mid_y, xx);
+            if ch != ' ' && ch != '\u{2500}' {
+                break;
+            }
+            self.set(mid_y, xx, '\u{2500}');
+        }
+
+        let corner_from = if from_cx < to_cx { '\u{2514}' } else { '\u{2518}' };
+        self.set(mid_y, from_cx, corner_from);
+
+        let corner_to = if from_cx < to_cx { '\u{2510}' } else { '\u{250C}' };
+        self.set(mid_y, to_cx, corner_to);
+
+        for yy in (mid_y + 1)..to_y {
             if self.get(yy, to_cx) != ' ' {
                 break;
             }
             self.set(yy, to_cx, '\u{2502}');
         }
-
         self.set(to_y, to_cx, '\u{25BC}');
     }
 
@@ -336,15 +357,24 @@ pub fn render(layout: &GraphLayout) -> String {
         canvas.draw_box(start_y, start_x, node);
     });
 
+    let mut incoming_idx: HashMap<NodeName, usize> = HashMap::new();
     let incoming_count: HashMap<NodeName, usize> = layout.edges.iter().fold(
         HashMap::new(),
         |mut counts, edge| {
-            *counts.entry(edge.to.clone()).or_insert(0) += 1;
+            *counts.entry(edge.to.clone()).or_default() += 1;
             counts
         },
     );
 
-    let mut idx_map: HashMap<NodeName, usize> = HashMap::new();
+    let mut outgoing_idx: HashMap<NodeName, usize> = HashMap::new();
+    let outgoing_count: HashMap<NodeName, usize> = layout.edges.iter().fold(
+        HashMap::new(),
+        |mut counts, edge| {
+            *counts.entry(edge.from.clone()).or_default() += 1;
+            counts
+        },
+    );
+
     for edge in &layout.edges {
         let Some(from) = layout.nodes.iter().find(|n| n.name == edge.from) else { continue };
         let Some(to) = layout.nodes.iter().find(|n| n.name == edge.to) else { continue };
@@ -352,22 +382,33 @@ pub fn render(layout: &GraphLayout) -> String {
         let from_y = get_offset(from.row) + row_max_heights.get(&from.row).copied().unwrap_or(0);
         let to_y = get_offset(to.row).saturating_sub(1).max(from_y + 1);
 
-        let from_cx = from.col + from.width / 2;
-        let to_cx = to.col + to.width / 2;
-
-        let idx = *idx_map.entry(edge.to.clone()).or_insert(0);
-        let count = incoming_count.get(&edge.to).copied().unwrap_or(1);
-        let spread_x = match count > 1 {
-            true => {
-                let spread = (to.width - 2).max(count) as f64;
-                let step = spread / (count as f64 + 1.0);
-                (to.col as f64 + 1.0 + step * (idx as f64 + 1.0)) as usize
+        let from_cx = {
+            let idx = *outgoing_idx.entry(edge.from.clone()).or_default();
+            *outgoing_idx.entry(edge.from.clone()).or_default() = idx + 1;
+            let count = outgoing_count.get(&edge.from).copied().unwrap_or(1);
+            if count > 1 {
+                let span = from.width.max(count + 1) as f64;
+                let step = span / (count as f64 + 1.0);
+                (from.col as f64 + step * (idx as f64 + 1.0)) as usize
+            } else {
+                from.col + from.width / 2
             }
-            false => to_cx,
         };
-        idx_map.insert(edge.to.clone(), idx + 1);
 
-        canvas.draw_edge(from_y, from_cx, to_y, to_cx, spread_x);
+        let to_cx = {
+            let idx = *incoming_idx.entry(edge.to.clone()).or_default();
+            *incoming_idx.entry(edge.to.clone()).or_default() = idx + 1;
+            let count = incoming_count.get(&edge.to).copied().unwrap_or(1);
+            if count > 1 {
+                let span = to.width.max(count + 1) as f64;
+                let step = span / (count as f64 + 1.0);
+                (to.col as f64 + step * (idx as f64 + 1.0)) as usize
+            } else {
+                to.col + to.width / 2
+            }
+        };
+
+        canvas.draw_edge(from_y, from_cx, to_y, to_cx);
     }
 
     canvas.to_render_string()

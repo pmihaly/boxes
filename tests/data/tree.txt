@@ -1,12 +1,17 @@
 Root
+Entry point
 
 Left
+Left branch
 
 Right
+Right branch
 
 LeftChild
+Left child node
 
 RightChild
+Right child node
 
 Root -> Left
 

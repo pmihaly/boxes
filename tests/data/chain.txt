@@ -1,8 +1,11 @@
 A
+Start the process
 
 B
+Process data
 
 C
+Send response
 
 A -> B
 

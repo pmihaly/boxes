@@ -1,10 +1,14 @@
 A
+Initiate request
 
 B
+Process data
 
 C
+Fetch results
 
 D
+Send response
 
 A -> B
 
