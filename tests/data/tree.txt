@@ -14,9 +14,6 @@ RightChild
 Right child node
 
 Root -> Left
-
 Root -> Right
-
 Left -> LeftChild
-
 Right -> RightChild

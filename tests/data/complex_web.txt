@@ -9,21 +9,12 @@ Middle3
 Exit
 
 Entry -> Middle1
-
 Entry -> Middle2
-
 Entry -> Middle3
-
 Middle1 -> Middle2
-
 Middle1 -> Middle3
-
 Middle2 -> Middle3
-
 Middle1 -> Exit
-
 Middle2 -> Exit
-
 Middle3 -> Exit
-
 Entry -> Exit

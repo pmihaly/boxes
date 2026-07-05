@@ -8,5 +8,4 @@ C
 Send response
 
 A -> B
-
 B -> C

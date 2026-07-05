@@ -7,11 +7,7 @@ MidRight
 Bottom
 
 Top -> MidLeft
-
 Top -> MidRight
-
 MidLeft -> Bottom
-
 MidRight -> Bottom
-
 Top -> Bottom

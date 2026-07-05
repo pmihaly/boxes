@@ -90,16 +90,15 @@ impl Edge {
         if from.is_empty() || rest.is_empty() {
             return None;
         }
-        let (to, label) = if let Some(colon_pos) = rest.find(':') {
-            let to_part = rest[..colon_pos].trim();
-            let label_part = rest[colon_pos + 1..].trim();
-            if to_part.is_empty() {
-                return None;
-            }
-            (to_part, EdgeLabel::new(label_part))
-        } else {
-            (rest, EdgeLabel::default())
-        };
+        let (to, label) = rest
+            .find(':')
+            .map(|cp| {
+                let to_part = rest[..cp].trim();
+                let label_part = rest[cp + 1..].trim();
+                (to_part, EdgeLabel::new(label_part))
+            })
+            .filter(|(to_part, _)| !to_part.is_empty())
+            .unwrap_or((rest, EdgeLabel::default()));
         Some(Self {
             from: NodeName::new(from),
             to: NodeName::new(to),
@@ -114,14 +113,34 @@ pub struct ParsedGraph {
     pub edges: Vec<Edge>,
 }
 
+fn flush_node(
+    graph: &mut ParsedGraph,
+    name: Option<NodeName>,
+    body_lines: &[String],
+) {
+    let Some(name) = name else { return };
+    if name.as_ref().is_empty() {
+        return;
+    }
+    let body = NodeBody::new(&body_lines.join("\n"));
+    graph.nodes.insert(name, body);
+}
+
 pub fn parse(input: &str) -> ParsedGraph {
     let mut graph = ParsedGraph::default();
-    for para in input.split("\n\n") {
-        let para = para.trim();
-        if para.is_empty() {
+    let mut node_name: Option<NodeName> = None;
+    let mut body_lines: Vec<String> = Vec::new();
+
+    for line in input.lines() {
+        let trimmed = line.trim();
+
+        if trimmed.is_empty() {
+            flush_node(&mut graph, node_name.take(), &body_lines);
+            body_lines.clear();
             continue;
         }
-        if let Some(edge) = Edge::try_from_line(para.lines().next().unwrap_or("")) {
+
+        if node_name.is_none() && let Some(edge) = Edge::try_from_line(trimmed) {
             graph
                 .nodes
                 .entry(edge.from.clone())
@@ -133,14 +152,15 @@ pub fn parse(input: &str) -> ParsedGraph {
             graph.edges.push(edge);
             continue;
         }
-        let lines: Vec<&str> = para.lines().collect();
-        let name = lines
-            .first()
-            .map(|l| NodeName::new(l.trim()))
-            .unwrap_or_else(|| NodeName::new(""));
-        let body = NodeBody::new(&lines[1..].join("\n"));
-        graph.nodes.insert(name, body);
+
+        if node_name.is_none() {
+            node_name = Some(NodeName::new(trimmed));
+        } else {
+            body_lines.push(trimmed.to_string());
+        }
     }
+
+    flush_node(&mut graph, node_name, &body_lines);
     graph
 }
 
@@ -256,16 +276,16 @@ mod tests {
 
     #[test]
     fn nodes_and_edges_mixed() {
-        let g = parse("A\nBody A\n\nB\nBody B\n\nA -> B");
+        let g = parse("A\nBody A\n\nB\nBody B\n\nA -> B\nB -> A");
         assert_eq!(g.nodes.len(), 2);
-        assert_eq!(g.edges.len(), 1);
+        assert_eq!(g.edges.len(), 2);
         assert_eq!(g.edges[0].from, NodeName::new("A"));
         assert_eq!(g.edges[0].to, NodeName::new("B"));
     }
 
     #[test]
     fn multiple_edges() {
-        let g = parse("A\n\nB\n\nC\n\nA -> B\n\nB -> C");
+        let g = parse("A\n\nB\n\nC\n\nA -> B\nB -> C");
         assert_eq!(g.edges.len(), 2);
     }
 
