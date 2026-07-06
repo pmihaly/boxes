@@ -3,9 +3,9 @@ mod parse;
 mod wrap;
 
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, IsTerminal, Read};
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use graph::{SequenceStrategy, TopoStrategy};
 
 #[derive(Parser, Debug)]
@@ -14,6 +14,7 @@ use graph::{SequenceStrategy, TopoStrategy};
     about = "Render a text description of a graph as ASCII art"
 )]
 struct Cli {
+    #[arg(help = "Input file path. Reads from stdin if omitted.")]
     input: Option<String>,
     #[arg(long)]
     sequence: bool,
@@ -37,6 +38,12 @@ fn main() {
         .init();
 
     let cli = Cli::parse();
+    if cli.input.is_none() && io::stdin().is_terminal() {
+        let mut parser = Cli::command();
+        eprintln!("{}", parser.render_help());
+        std::process::exit(1);
+    }
+
     let input = read_input(cli.input).unwrap_or_else(|e| {
         eprintln!("Error: {}", e);
         std::process::exit(1);
@@ -44,8 +51,9 @@ fn main() {
 
     let parsed = parse::parse(&input);
     if parsed.nodes.is_empty() && parsed.edges.is_empty() {
-        tracing::warn!("empty input, nothing to render");
-        return;
+        let mut parser = Cli::command();
+        eprintln!("{}", parser.render_help());
+        std::process::exit(1);
     }
 
     let layout = if cli.sequence {

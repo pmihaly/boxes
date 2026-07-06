@@ -102,14 +102,21 @@ fn cycle_error_message_mentions_cycle() {
 }
 
 #[test]
-fn empty_file_succeeds() {
-    cmd().arg("tests/data/empty.txt").assert().success();
+fn empty_file_shows_help() {
+    cmd()
+        .arg("tests/data/empty.txt")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("Usage: boxes"));
 }
 
 #[test]
-fn empty_file_produces_no_output() {
-    let stdout = run_file_stdout("tests/data/empty.txt");
-    assert!(stdout.trim().is_empty());
+fn empty_file_produces_no_stdout() {
+    cmd()
+        .arg("tests/data/empty.txt")
+        .assert()
+        .failure()
+        .stdout("");
 }
 
 #[test]
@@ -150,8 +157,12 @@ fn stdin_with_edges_succeeds() {
 }
 
 #[test]
-fn stdin_empty_succeeds() {
-    cmd().write_stdin("").assert().success();
+fn stdin_empty_shows_help() {
+    cmd()
+        .write_stdin("")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("Usage: boxes"));
 }
 
 // --- Skip-edge / box-cleansing tests ---
