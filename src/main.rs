@@ -57,6 +57,7 @@ fn main() {
         match graph::compute_layout(&parsed, &TopoStrategy) {
             Ok(layout) => layout,
             Err(ref e) if e.contains("cycle") => {
+                eprintln!("Warning: cycle detected, falling back to sequence mode");
                 tracing::warn!("cycle detected, falling back to sequence mode");
                 graph::compute_layout(&parsed, &SequenceStrategy).unwrap_or_else(|e| {
                     eprintln!("Error: {}", e);

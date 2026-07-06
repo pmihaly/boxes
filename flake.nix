@@ -41,7 +41,14 @@
       in
       {
 
-        packages.default = throw "no default package";
+        packages.default = pkgs.rustPlatform.buildRustPackage {
+          pname = "boxes";
+          version = "0.1.0";
+          src = pkgs.lib.cleanSource ./.;
+          cargoLock = {
+            lockFile = ./Cargo.lock;
+          };
+        };
 
         checks = {
           pre-commit-check = pre-commit-hooks.lib.${system}.run {
