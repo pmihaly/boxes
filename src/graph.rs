@@ -68,6 +68,14 @@ impl LayoutStrategy for SequenceStrategy {
             widths.insert(name.clone(), width);
         }
 
+        let max_label_len = parsed
+            .edges
+            .iter()
+            .map(|e| e.label.as_ref().chars().count())
+            .max()
+            .unwrap_or(0);
+        let gap = max_label_len.saturating_add(2).max(2);
+
         let mut result = Vec::new();
         let mut col_offset = 0;
         for name in lanes {
@@ -77,7 +85,7 @@ impl LayoutStrategy for SequenceStrategy {
                 row: 0,
                 col: col_offset,
             });
-            col_offset += width + 2;
+            col_offset += width + gap;
         }
 
         Ok(result)
@@ -491,15 +499,11 @@ fn render_sequence(layout: &GraphLayout) -> String {
     let lifeline_height = num_edges * step_height;
     let canvas_height = lifeline_height + 2;
 
-    let mut canvas_width = 0;
-    let mut lane_cols: Vec<usize> = Vec::new();
-    for node in &layout.nodes {
-        lane_cols.push(canvas_width);
-        canvas_width += node.width;
-        if node.name != layout.nodes.last().unwrap().name {
-            canvas_width += 2;
-        }
-    }
+    let canvas_width = layout.nodes
+        .iter()
+        .map(|n| n.col + n.width)
+        .max()
+        .unwrap_or(0);
 
     if canvas_width == 0 {
         return String::new();
